@@ -179,6 +179,10 @@ impl PraxisMcpServer {
     /// Process a single JSON-RPC 2.0 line in memory (used by `serve_io` and direct tests).
     pub fn handle_line(&mut self, line: &str) -> Option<String> {
         self.refresh_config();
+        self.handle_line_loaded(line)
+    }
+
+    fn handle_line_loaded(&mut self, line: &str) -> Option<String> {
         let resp = handle_jsonrpc_line(self, self.access, line)?;
         let pat = "\"capabilities\":{\"tools\":{}";
         if resp.contains("\"protocolVersion\":") && resp.contains(pat) {
@@ -214,11 +218,8 @@ impl PraxisMcpServer {
                     if self.refresh_config() {
                         wln(LIST_CHANGED)?;
                     }
-                    if let Some(resp) = self.handle_line(&line) {
+                    if let Some(resp) = self.handle_line_loaded(&line) {
                         wln(&resp)?;
-                    }
-                    if self.refresh_config() {
-                        wln(LIST_CHANGED)?;
                     }
                 }
             }
