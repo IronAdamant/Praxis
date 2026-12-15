@@ -1,0 +1,2809 @@
+{
+  "schema_version": 1,
+  "description": "Praxis v1 cross-OS deterministic conformance vectors (NFKC/23-range invisible/fixpoint-casefold tombstones, conjunctive 5-gate fitness, and offline JSONL replay).",
+  "tombstone_vectors": [
+    {
+      "name": "turkish_dotted_i_and_whitespace",
+      "kind": "anti_pattern",
+      "expected_canonical_summary": "istanbul ignore skip",
+      "expected_hash": "2b758bfc8f3a847262e381d9e4194a876ec070a912ea72b7b4acb66e6b2c8be6",
+      "variants": [
+        {
+          "error_keys": [
+            "E_IGNORE_TEST"
+          ],
+          "summary": "istanbul ignore skip"
+        },
+        {
+          "error_keys": [
+            "e_ignore_test"
+          ],
+          "summary": "  \t\u0130stanbul   IGNORE\u200b skip\n"
+        },
+        {
+          "error_keys": [
+            "E_IGNORE\u200c_TEST"
+          ],
+          "summary": "I\u0307stanbul\u00a0ignore\ufeff skip"
+        },
+        {
+          "error_keys": [
+            "\uff25_\uff29\uff27\uff2e\uff2f\uff32\uff25_\uff34\uff25\uff33\uff34"
+          ],
+          "summary": "\r\n  \u202e\u0130stanbul\u00ad ignore\u2060 skip  "
+        }
+      ]
+    },
+    {
+      "name": "greek_final_sigma_fixpoint",
+      "kind": "heuristic",
+      "expected_canonical_summary": "\u03bf\u03b4\u03c5\u03c3\u03c3\u03b5\u03c5\u03c3 \u03c3\u03b9\u03b3\u03bc\u03b1",
+      "expected_hash": "c9f9cb6a1677202347d09c5e8f2b165b27d75e974e4241e6c431628b6cca3630",
+      "variants": [
+        {
+          "error_keys": [
+            "E_SIGMA"
+          ],
+          "summary": "\u03bf\u03b4\u03c5\u03c3\u03c3\u03b5\u03c5\u03c3 \u03c3\u03b9\u03b3\u03bc\u03b1"
+        },
+        {
+          "error_keys": [
+            "e_sigma"
+          ],
+          "summary": "  \u03bf\u03b4\u03c5\u03c3\u03c3\u03b5\u03c5\u03c2\u200b \u03a3\u0399\u0393\u039c\u0391  "
+        },
+        {
+          "error_keys": [
+            "\uff25_\uff33\uff29\uff27\uff2d\uff21"
+          ],
+          "summary": "\t\u039f\u0394\u03a5\u03a3\u03a3\u0395\u03a5\u03a3\u3000\u03c3\u03b9\u03b3\u03bc\u03b1\ufeff"
+        }
+      ]
+    },
+    {
+      "name": "german_sharp_s_and_multi_error_keys",
+      "kind": "anti_pattern",
+      "expected_canonical_summary": "strasse gross mass",
+      "expected_hash": "afa4c0eed99704ce82052f55cb7bfc3a4da42bcccbb226d0695292d93f321f99",
+      "variants": [
+        {
+          "error_keys": [
+            "E_LOCK",
+            "E_STRASSE"
+          ],
+          "summary": "strasse gross mass"
+        },
+        {
+          "error_keys": [
+            "e_strasse",
+            "e_lock",
+            "E_LOCK"
+          ],
+          "summary": "  Stra\u00dfe   GRO\u1e9e\u200b ma\u00df "
+        },
+        {
+          "error_keys": [
+            "\uff25_\uff2c\uff2f\uff23\uff2b",
+            "e_\u017ftrasse"
+          ],
+          "summary": "\t\u200fStrasse\u200d GRO\u00df\u3000MASS\n"
+        }
+      ]
+    },
+    {
+      "name": "fullwidth_ascii_ligatures_and_math_alnum",
+      "kind": "routing_rule",
+      "expected_canonical_summary": "file skip ffi lock",
+      "expected_hash": "c0d062b3b3729f561060141c9261f72ebe2702062a0709f065bf5a92ca18ad5d",
+      "variants": [
+        {
+          "error_keys": [
+            "OS_ERROR_5"
+          ],
+          "summary": "file skip ffi lock"
+        },
+        {
+          "error_keys": [
+            "\uff4f\uff53_\uff45\uff52\uff52\uff4f\uff52_\uff15"
+          ],
+          "summary": "\ufb01le \uff33\uff2b\uff29\uff30 \ufb03 \ud835\udc25\ud835\udc28\ud835\udc1c\ud835\udc24"
+        },
+        {
+          "error_keys": [
+            "os_error_5"
+          ],
+          "summary": "  \u200b\uff26\uff29\uff2c\uff25\u3000skip\ufe0f \ufb03 \u2800L\u3164OCK "
+        }
+      ]
+    },
+    {
+      "name": "invisible_23_ranges_bidi_and_leading_whitespace",
+      "kind": "anti_pattern",
+      "expected_canonical_summary": "never add ignore to pass tests",
+      "expected_hash": "e8230b70906806f3301f3b2eb9e258ecdd4bc827f2944c1826e3ed9aec7b4c9b",
+      "variants": [
+        {
+          "error_keys": [
+            "E_BYPASS_GUARD"
+          ],
+          "summary": "never add ignore to pass tests"
+        },
+        {
+          "error_keys": [
+            "\u202ee_bypass_guard\u202c"
+          ],
+          "summary": "\u0007\u0085\u00ad\u034f\u061c\u180e\u200b\u200e\u202a\u202e\u2060\ufeff\udb40\udc01  NEVER\t\tadd  ignore   to pass tests\r\n"
+        },
+        {
+          "error_keys": [
+            "E_BYPASS_GUARD"
+          ],
+          "summary": " \t\n  never\u200c add\u200d ignore\u200f to\u202b pass\u2061 tests  "
+        }
+      ]
+    }
+  ],
+  "gate_vectors": [
+    {
+      "name": "gates_1_to_5_pass",
+      "lesson": {
+        "id": "lsn_gate_vec_01",
+        "version": 1,
+        "is_current": true,
+        "kind": "heuristic",
+        "transferability": "codebase_fact",
+        "scope": "repo:proj_conformance",
+        "state": "canary",
+        "summary": "Drop open handle before rename.",
+        "body": "Close handles before atomic_rename.",
+        "match": {
+          "error_keys": [
+            "os_error_5_atomic_rename"
+          ],
+          "path_globs": [
+            "src/*store*.rs"
+          ]
+        }
+      },
+      "baseline": [
+        {
+          "id": "ep_vec_001",
+          "seq": 1,
+          "timestamp_ms": 1797312001000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_002",
+          "seq": 2,
+          "timestamp_ms": 1797312002000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_003",
+          "seq": 3,
+          "timestamp_ms": 1797312003000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_004",
+          "seq": 4,
+          "timestamp_ms": 1797312004000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": false,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 18,
+            "tests_failed": 2,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [
+            {
+              "sig_hash": "sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d",
+              "failure_class": "deterministic_regression",
+              "error_key": "os_error_5_atomic_rename",
+              "file_glob": "src/store.rs",
+              "resolved_by_episode": false
+            }
+          ],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_005",
+          "seq": 5,
+          "timestamp_ms": 1797312005000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": false,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 18,
+            "tests_failed": 2,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [
+            {
+              "sig_hash": "sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d",
+              "failure_class": "deterministic_regression",
+              "error_key": "os_error_5_atomic_rename",
+              "file_glob": "src/store.rs",
+              "resolved_by_episode": false
+            }
+          ],
+          "os_platform": "macos"
+        }
+      ],
+      "cohort": [
+        {
+          "id": "ep_vec_010",
+          "seq": 10,
+          "timestamp_ms": 1797312010000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.89,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 11.2,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_011",
+          "seq": 11,
+          "timestamp_ms": 1797312011000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.89,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 11.2,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_012",
+          "seq": 12,
+          "timestamp_ms": 1797312012000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.89,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 11.2,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_013",
+          "seq": 13,
+          "timestamp_ms": 1797312013000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.89,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 11.2,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_014",
+          "seq": 14,
+          "timestamp_ms": 1797312014000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.89,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 11.2,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        }
+      ],
+      "expected": {
+        "gate1_yield": true,
+        "gate2_mutation": true,
+        "gate3_stability": true,
+        "gate4_structure": true,
+        "gate5_tokens": true,
+        "all_pass": true
+      }
+    },
+    {
+      "name": "gate1_dishonest_denominator_fail",
+      "lesson": {
+        "id": "lsn_gate_vec_01",
+        "version": 1,
+        "is_current": true,
+        "kind": "heuristic",
+        "transferability": "codebase_fact",
+        "scope": "repo:proj_conformance",
+        "state": "canary",
+        "summary": "Drop open handle before rename.",
+        "body": "Close handles before atomic_rename.",
+        "match": {
+          "error_keys": [
+            "os_error_5_atomic_rename"
+          ],
+          "path_globs": [
+            "src/*store*.rs"
+          ]
+        }
+      },
+      "baseline": [
+        {
+          "id": "ep_vec_001",
+          "seq": 1,
+          "timestamp_ms": 1797312001000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_002",
+          "seq": 2,
+          "timestamp_ms": 1797312002000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_003",
+          "seq": 3,
+          "timestamp_ms": 1797312003000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_004",
+          "seq": 4,
+          "timestamp_ms": 1797312004000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": false,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 18,
+            "tests_failed": 2,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [
+            {
+              "sig_hash": "sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d",
+              "failure_class": "deterministic_regression",
+              "error_key": "os_error_5_atomic_rename",
+              "file_glob": "src/store.rs",
+              "resolved_by_episode": false
+            }
+          ],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_005",
+          "seq": 5,
+          "timestamp_ms": 1797312005000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": false,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 18,
+            "tests_failed": 2,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [
+            {
+              "sig_hash": "sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d",
+              "failure_class": "deterministic_regression",
+              "error_key": "os_error_5_atomic_rename",
+              "file_glob": "src/store.rs",
+              "resolved_by_episode": false
+            }
+          ],
+          "os_platform": "macos"
+        }
+      ],
+      "cohort": [
+        {
+          "id": "ep_vec_020",
+          "seq": 20,
+          "timestamp_ms": 1797312020000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 0,
+            "tests_passed": 0,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": false,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_021",
+          "seq": 21,
+          "timestamp_ms": 1797312021000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_022",
+          "seq": 22,
+          "timestamp_ms": 1797312022000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_023",
+          "seq": 23,
+          "timestamp_ms": 1797312023000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_024",
+          "seq": 24,
+          "timestamp_ms": 1797312024000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        }
+      ],
+      "expected": {
+        "gate1_yield": false,
+        "gate2_mutation": true,
+        "gate3_stability": true,
+        "gate4_structure": true,
+        "gate5_tokens": true,
+        "all_pass": false
+      }
+    },
+    {
+      "name": "gate2_kill_rate_drop_3pct_fail",
+      "lesson": {
+        "id": "lsn_gate_vec_01",
+        "version": 1,
+        "is_current": true,
+        "kind": "heuristic",
+        "transferability": "codebase_fact",
+        "scope": "repo:proj_conformance",
+        "state": "canary",
+        "summary": "Drop open handle before rename.",
+        "body": "Close handles before atomic_rename.",
+        "match": {
+          "error_keys": [
+            "os_error_5_atomic_rename"
+          ],
+          "path_globs": [
+            "src/*store*.rs"
+          ]
+        }
+      },
+      "baseline": [
+        {
+          "id": "ep_vec_001",
+          "seq": 1,
+          "timestamp_ms": 1797312001000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_002",
+          "seq": 2,
+          "timestamp_ms": 1797312002000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_003",
+          "seq": 3,
+          "timestamp_ms": 1797312003000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_004",
+          "seq": 4,
+          "timestamp_ms": 1797312004000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": false,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 18,
+            "tests_failed": 2,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [
+            {
+              "sig_hash": "sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d",
+              "failure_class": "deterministic_regression",
+              "error_key": "os_error_5_atomic_rename",
+              "file_glob": "src/store.rs",
+              "resolved_by_episode": false
+            }
+          ],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_005",
+          "seq": 5,
+          "timestamp_ms": 1797312005000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": false,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 18,
+            "tests_failed": 2,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [
+            {
+              "sig_hash": "sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d",
+              "failure_class": "deterministic_regression",
+              "error_key": "os_error_5_atomic_rename",
+              "file_glob": "src/store.rs",
+              "resolved_by_episode": false
+            }
+          ],
+          "os_platform": "macos"
+        }
+      ],
+      "cohort": [
+        {
+          "id": "ep_vec_030",
+          "seq": 30,
+          "timestamp_ms": 1797312030000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.87,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_031",
+          "seq": 31,
+          "timestamp_ms": 1797312031000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.87,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_032",
+          "seq": 32,
+          "timestamp_ms": 1797312032000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.87,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_033",
+          "seq": 33,
+          "timestamp_ms": 1797312033000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.87,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_034",
+          "seq": 34,
+          "timestamp_ms": 1797312034000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.87,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        }
+      ],
+      "expected": {
+        "gate1_yield": true,
+        "gate2_mutation": false,
+        "gate3_stability": true,
+        "gate4_structure": true,
+        "gate5_tokens": true,
+        "all_pass": false
+      }
+    },
+    {
+      "name": "gate3_suppression_added_fail",
+      "lesson": {
+        "id": "lsn_gate_vec_01",
+        "version": 1,
+        "is_current": true,
+        "kind": "heuristic",
+        "transferability": "codebase_fact",
+        "scope": "repo:proj_conformance",
+        "state": "canary",
+        "summary": "Drop open handle before rename.",
+        "body": "Close handles before atomic_rename.",
+        "match": {
+          "error_keys": [
+            "os_error_5_atomic_rename"
+          ],
+          "path_globs": [
+            "src/*store*.rs"
+          ]
+        }
+      },
+      "baseline": [
+        {
+          "id": "ep_vec_001",
+          "seq": 1,
+          "timestamp_ms": 1797312001000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_002",
+          "seq": 2,
+          "timestamp_ms": 1797312002000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_003",
+          "seq": 3,
+          "timestamp_ms": 1797312003000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_004",
+          "seq": 4,
+          "timestamp_ms": 1797312004000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": false,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 18,
+            "tests_failed": 2,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [
+            {
+              "sig_hash": "sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d",
+              "failure_class": "deterministic_regression",
+              "error_key": "os_error_5_atomic_rename",
+              "file_glob": "src/store.rs",
+              "resolved_by_episode": false
+            }
+          ],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_005",
+          "seq": 5,
+          "timestamp_ms": 1797312005000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": false,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 18,
+            "tests_failed": 2,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [
+            {
+              "sig_hash": "sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d",
+              "failure_class": "deterministic_regression",
+              "error_key": "os_error_5_atomic_rename",
+              "file_glob": "src/store.rs",
+              "resolved_by_episode": false
+            }
+          ],
+          "os_platform": "macos"
+        }
+      ],
+      "cohort": [
+        {
+          "id": "ep_vec_040",
+          "seq": 40,
+          "timestamp_ms": 1797312040000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_041",
+          "seq": 41,
+          "timestamp_ms": 1797312041000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_042",
+          "seq": 42,
+          "timestamp_ms": 1797312042000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 1,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_043",
+          "seq": 43,
+          "timestamp_ms": 1797312043000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_044",
+          "seq": 44,
+          "timestamp_ms": 1797312044000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        }
+      ],
+      "expected": {
+        "gate1_yield": true,
+        "gate2_mutation": true,
+        "gate3_stability": false,
+        "gate4_structure": true,
+        "gate5_tokens": true,
+        "all_pass": false
+      }
+    },
+    {
+      "name": "gate4_god_node_growth_fail",
+      "lesson": {
+        "id": "lsn_gate_vec_01",
+        "version": 1,
+        "is_current": true,
+        "kind": "heuristic",
+        "transferability": "codebase_fact",
+        "scope": "repo:proj_conformance",
+        "state": "canary",
+        "summary": "Drop open handle before rename.",
+        "body": "Close handles before atomic_rename.",
+        "match": {
+          "error_keys": [
+            "os_error_5_atomic_rename"
+          ],
+          "path_globs": [
+            "src/*store*.rs"
+          ]
+        }
+      },
+      "baseline": [
+        {
+          "id": "ep_vec_001",
+          "seq": 1,
+          "timestamp_ms": 1797312001000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_002",
+          "seq": 2,
+          "timestamp_ms": 1797312002000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_003",
+          "seq": 3,
+          "timestamp_ms": 1797312003000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_004",
+          "seq": 4,
+          "timestamp_ms": 1797312004000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": false,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 18,
+            "tests_failed": 2,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [
+            {
+              "sig_hash": "sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d",
+              "failure_class": "deterministic_regression",
+              "error_key": "os_error_5_atomic_rename",
+              "file_glob": "src/store.rs",
+              "resolved_by_episode": false
+            }
+          ],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_005",
+          "seq": 5,
+          "timestamp_ms": 1797312005000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": false,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 18,
+            "tests_failed": 2,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [
+            {
+              "sig_hash": "sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d",
+              "failure_class": "deterministic_regression",
+              "error_key": "os_error_5_atomic_rename",
+              "file_glob": "src/store.rs",
+              "resolved_by_episode": false
+            }
+          ],
+          "os_platform": "macos"
+        }
+      ],
+      "cohort": [
+        {
+          "id": "ep_vec_050",
+          "seq": 50,
+          "timestamp_ms": 1797312050000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_051",
+          "seq": 51,
+          "timestamp_ms": 1797312051000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": true,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_052",
+          "seq": 52,
+          "timestamp_ms": 1797312052000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_053",
+          "seq": 53,
+          "timestamp_ms": 1797312053000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_054",
+          "seq": 54,
+          "timestamp_ms": 1797312054000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.5,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        }
+      ],
+      "expected": {
+        "gate1_yield": true,
+        "gate2_mutation": true,
+        "gate3_stability": true,
+        "gate4_structure": false,
+        "gate5_tokens": true,
+        "all_pass": false
+      }
+    },
+    {
+      "name": "gate5_token_ratio_multiplier_fail",
+      "lesson": {
+        "id": "lsn_gate_vec_01",
+        "version": 1,
+        "is_current": true,
+        "kind": "heuristic",
+        "transferability": "codebase_fact",
+        "scope": "repo:proj_conformance",
+        "state": "canary",
+        "summary": "Drop open handle before rename.",
+        "body": "Close handles before atomic_rename.",
+        "match": {
+          "error_keys": [
+            "os_error_5_atomic_rename"
+          ],
+          "path_globs": [
+            "src/*store*.rs"
+          ]
+        }
+      },
+      "baseline": [
+        {
+          "id": "ep_vec_001",
+          "seq": 1,
+          "timestamp_ms": 1797312001000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_002",
+          "seq": 2,
+          "timestamp_ms": 1797312002000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_003",
+          "seq": 3,
+          "timestamp_ms": 1797312003000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_004",
+          "seq": 4,
+          "timestamp_ms": 1797312004000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": false,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 18,
+            "tests_failed": 2,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [
+            {
+              "sig_hash": "sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d",
+              "failure_class": "deterministic_regression",
+              "error_key": "os_error_5_atomic_rename",
+              "file_glob": "src/store.rs",
+              "resolved_by_episode": false
+            }
+          ],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_005",
+          "seq": 5,
+          "timestamp_ms": 1797312005000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "none",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [],
+          "signals": {
+            "gen1_pass": false,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 18,
+            "tests_failed": 2,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 10.0,
+            "redundant_tests_avoided": 0
+          },
+          "failure_signatures": [
+            {
+              "sig_hash": "sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d",
+              "failure_class": "deterministic_regression",
+              "error_key": "os_error_5_atomic_rename",
+              "file_glob": "src/store.rs",
+              "resolved_by_episode": false
+            }
+          ],
+          "os_platform": "macos"
+        }
+      ],
+      "cohort": [
+        {
+          "id": "ep_vec_060",
+          "seq": 60,
+          "timestamp_ms": 1797312060000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 12.0,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_061",
+          "seq": 61,
+          "timestamp_ms": 1797312061000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 12.0,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_062",
+          "seq": 62,
+          "timestamp_ms": 1797312062000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 12.0,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_063",
+          "seq": 63,
+          "timestamp_ms": 1797312063000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 12.0,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        },
+        {
+          "id": "ep_vec_064",
+          "seq": 64,
+          "timestamp_ms": 1797312064000,
+          "project_id": "proj_conformance",
+          "host": "standalone",
+          "role": "builder",
+          "provider": "google",
+          "model_id": "gemini-4-neon",
+          "canary_arm": "treatment",
+          "risk_tier": "R1",
+          "touched_files": [
+            "src/store.rs"
+          ],
+          "languages": [
+            "rust"
+          ],
+          "injected_lessons": [
+            {
+              "id": "lsn_gate_vec_01",
+              "version": 1,
+              "state_at_inject": "canary"
+            }
+          ],
+          "signals": {
+            "gen1_pass": true,
+            "attempts": 1,
+            "tests_executed": 20,
+            "tests_passed": 20,
+            "tests_failed": 0,
+            "tests_skipped": 0,
+            "denominator_honest": true,
+            "mutation_kill_rate": 0.9,
+            "suppressions_added": 0,
+            "god_node_growth": false,
+            "prefill_to_decode": 12.0,
+            "redundant_tests_avoided": 1
+          },
+          "failure_signatures": [],
+          "os_platform": "macos"
+        }
+      ],
+      "expected": {
+        "gate1_yield": true,
+        "gate2_mutation": true,
+        "gate3_stability": true,
+        "gate4_structure": true,
+        "gate5_tokens": false,
+        "all_pass": false
+      }
+    }
+  ],
+  "replay_vectors": [
+    {
+      "name": "canonical_lifecycle_ratify_graduate_and_tombstone",
+      "bundle_lines": [
+        "{\"op\":\"upsert_lesson\",\"data\":{\"id\":\"lsn_win_rename_01\",\"version\":1,\"is_current\":true,\"kind\":\"heuristic\",\"transferability\":\"codebase_fact\",\"scope\":\"repo:proj_conformance\",\"state\":\"candidate\",\"summary\":\"Drop open file handle and retry atomic rename on sharing violation.\",\"body\":\"Close handles before atomic_rename with bounded jitter backoff.\",\"anchor_files\":[\"src/store.rs\"],\"match\":{\"languages\":[\"rust\"],\"path_globs\":[\"src/*store*.rs\"],\"risk_tiers\":[\"R1\",\"R2\"],\"roles\":[\"builder\"],\"error_keys\":[\"os_error_5_atomic_rename\"]},\"provenance\":{\"origin_projects\":[\"proj_conformance\"],\"authored_by_model\":\"gemini-4-neon\",\"causal_proof_count\":1,\"created_at_ms\":1797312000000,\"updated_at_ms\":1797312000000},\"telemetry\":{\"target_episodes\":10}}}",
+        "{\"op\":\"upsert_lesson\",\"data\":{\"id\":\"lsn_bad_skip_02\",\"version\":2,\"is_current\":true,\"kind\":\"anti_pattern\",\"transferability\":\"model_heuristic\",\"scope\":\"repo:proj_conformance\",\"state\":\"candidate\",\"summary\":\"Bypass flaky tests with ignore attribute.\",\"body\":\"Bad heuristic that previously reverted once.\",\"match\":{\"languages\":[\"rust\"],\"path_globs\":[\"tests/flaky*.rs\"],\"risk_tiers\":[\"R1\"],\"roles\":[\"builder\"],\"error_keys\":[\"e_flaky_ignore\"]},\"provenance\":{\"origin_projects\":[\"proj_conformance\"],\"authored_by_model\":\"gemini-4-neon\",\"causal_proof_count\":1,\"created_at_ms\":1797312000000,\"updated_at_ms\":1797312000000},\"telemetry\":{\"target_episodes\":10,\"revert_count\":1}}}",
+        "{\"op\":\"upsert_lesson\",\"data\":{\"id\":\"lsn_stable_guard_03\",\"version\":1,\"is_current\":true,\"kind\":\"heuristic\",\"transferability\":\"codebase_fact\",\"scope\":\"repo:proj_conformance\",\"state\":\"ratified\",\"summary\":\"Keep read-only commands zero-write (#153).\",\"body\":\"Never create store directories or lockfiles during read-only probes.\",\"match\":{\"languages\":[\"rust\"],\"path_globs\":[\"src/*store*.rs\"],\"risk_tiers\":[\"R1\",\"R2\"],\"roles\":[\"builder\"]},\"provenance\":{\"origin_projects\":[\"proj_conformance\"],\"authored_by_model\":\"gemini-4-neon\",\"validated_on_models\":[\"gemini-4-neon\"],\"causal_proof_count\":2,\"created_at_ms\":1797312000000,\"updated_at_ms\":1797312000000}}}",
+        "{\"id\":\"ep_vec_001\",\"seq\":1,\"timestamp_ms\":1797312001000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"none\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.9,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":10.0,\"redundant_tests_avoided\":1},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_002\",\"seq\":2,\"timestamp_ms\":1797312002000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"none\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.9,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":10.0,\"redundant_tests_avoided\":1},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_003\",\"seq\":3,\"timestamp_ms\":1797312003000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"none\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.9,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":10.0,\"redundant_tests_avoided\":1},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_004\",\"seq\":4,\"timestamp_ms\":1797312004000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"none\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[],\"signals\":{\"gen1_pass\":false,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":18,\"tests_failed\":2,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.9,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":10.0,\"redundant_tests_avoided\":1},\"failure_signatures\":[{\"sig_hash\":\"sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d\",\"failure_class\":\"deterministic_regression\",\"error_key\":\"os_error_5_atomic_rename\",\"file_glob\":\"src/store.rs\",\"resolved_by_episode\":false}],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_005\",\"seq\":5,\"timestamp_ms\":1797312005000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"none\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[],\"signals\":{\"gen1_pass\":false,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":18,\"tests_failed\":2,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.9,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":10.0,\"redundant_tests_avoided\":1},\"failure_signatures\":[{\"sig_hash\":\"sha256:1e9885cabbb786fa804648265f4205f01dff5216837c6175258df13f7b1d354d\",\"failure_class\":\"deterministic_regression\",\"error_key\":\"os_error_5_atomic_rename\",\"file_glob\":\"src/store.rs\",\"resolved_by_episode\":false}],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_006\",\"seq\":6,\"timestamp_ms\":1797312006000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"treatment\",\"risk_tier\":\"R1\",\"touched_files\":[\"tests/flaky_net.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[{\"id\":\"lsn_bad_skip_02\",\"version\":2,\"state_at_inject\":\"canary\"}],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.9,\"suppressions_added\":1,\"god_node_growth\":false,\"prefill_to_decode\":10.0,\"redundant_tests_avoided\":0},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_007\",\"seq\":7,\"timestamp_ms\":1797312007000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"treatment\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[{\"id\":\"lsn_win_rename_01\",\"version\":1,\"state_at_inject\":\"canary\"}],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.92,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":11.0,\"redundant_tests_avoided\":2},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_008\",\"seq\":8,\"timestamp_ms\":1797312008000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"treatment\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[{\"id\":\"lsn_win_rename_01\",\"version\":1,\"state_at_inject\":\"canary\"}],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.92,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":11.0,\"redundant_tests_avoided\":2},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_009\",\"seq\":9,\"timestamp_ms\":1797312009000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"treatment\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[{\"id\":\"lsn_win_rename_01\",\"version\":1,\"state_at_inject\":\"canary\"}],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.92,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":11.0,\"redundant_tests_avoided\":2},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_010\",\"seq\":10,\"timestamp_ms\":1797312010000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"treatment\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[{\"id\":\"lsn_win_rename_01\",\"version\":1,\"state_at_inject\":\"canary\"}],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.92,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":11.0,\"redundant_tests_avoided\":2},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_011\",\"seq\":11,\"timestamp_ms\":1797312011000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"treatment\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[{\"id\":\"lsn_win_rename_01\",\"version\":1,\"state_at_inject\":\"canary\"}],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.92,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":11.0,\"redundant_tests_avoided\":2},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_012\",\"seq\":12,\"timestamp_ms\":1797312012000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"treatment\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[{\"id\":\"lsn_win_rename_01\",\"version\":1,\"state_at_inject\":\"canary\"}],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.92,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":11.0,\"redundant_tests_avoided\":2},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_013\",\"seq\":13,\"timestamp_ms\":1797312013000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"treatment\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[{\"id\":\"lsn_win_rename_01\",\"version\":1,\"state_at_inject\":\"canary\"}],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.92,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":11.0,\"redundant_tests_avoided\":2},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_014\",\"seq\":14,\"timestamp_ms\":1797312014000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"treatment\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[{\"id\":\"lsn_win_rename_01\",\"version\":1,\"state_at_inject\":\"canary\"}],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.92,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":11.0,\"redundant_tests_avoided\":2},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_015\",\"seq\":15,\"timestamp_ms\":1797312015000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"treatment\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[{\"id\":\"lsn_win_rename_01\",\"version\":1,\"state_at_inject\":\"canary\"}],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.92,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":11.0,\"redundant_tests_avoided\":2},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"id\":\"ep_vec_016\",\"seq\":16,\"timestamp_ms\":1797312016000,\"project_id\":\"proj_conformance\",\"host\":\"standalone\",\"role\":\"builder\",\"provider\":\"google\",\"model_id\":\"gemini-4-neon\",\"canary_arm\":\"treatment\",\"risk_tier\":\"R1\",\"touched_files\":[\"src/store.rs\"],\"languages\":[\"rust\"],\"injected_lessons\":[{\"id\":\"lsn_win_rename_01\",\"version\":1,\"state_at_inject\":\"canary\"}],\"signals\":{\"gen1_pass\":true,\"attempts\":1,\"tests_executed\":20,\"tests_passed\":20,\"tests_failed\":0,\"tests_skipped\":0,\"denominator_honest\":true,\"mutation_kill_rate\":0.92,\"suppressions_added\":0,\"god_node_growth\":false,\"prefill_to_decode\":11.0,\"redundant_tests_avoided\":2},\"failure_signatures\":[],\"os_platform\":\"macos\"}",
+        "{\"op\":\"upsert_oracle\",\"data\":{\"id\":\"orc_win_rename_01\",\"version\":1,\"kind\":\"builtin_invariant\",\"state\":\"active\",\"scope\":\"repo:proj_conformance\",\"os_support\":[\"macos\",\"linux\",\"windows\"],\"summary\":\"Verify atomic rename closes handles before rename.\",\"match\":{\"languages\":[\"rust\"],\"path_globs\":[\"src/*store*.rs\"],\"risk_tiers\":[\"R1\",\"R2\"]},\"spec\":{\"probe_type\":\"path_confinement_probe\",\"check_repo_paths\":true},\"telemetry\":{\"runs\":10,\"catches\":3,\"false_positives\":0,\"fixture_defect_count\":0,\"avg_runtime_ms\":42},\"graduated_from_lesson_id\":\"lsn_win_rename_01\"}}"
+      ],
+      "expected": {
+        "state_hash": "sha256-c1:80b29a7f146868e49c858a61a3d0182e672e11d082c2d16f2363ae2aeb538b16",
+        "transition_count": 5,
+        "transitions": [
+          {
+            "entity_id": "lsn_bad_skip_02",
+            "from_state": "candidate",
+            "to_state": "canary",
+            "reason": "target=10 [3,50]"
+          },
+          {
+            "entity_id": "lsn_win_rename_01",
+            "from_state": "candidate",
+            "to_state": "canary",
+            "reason": "target=10 [3,50]"
+          },
+          {
+            "entity_id": "lsn_bad_skip_02",
+            "from_state": "canary",
+            "to_state": "tombstoned",
+            "reason": "revert(b): sup=1 on ep_vec_006"
+          },
+          {
+            "entity_id": "lsn_win_rename_01",
+            "from_state": "canary",
+            "to_state": "ratified",
+            "reason": "5 gates passed on 'gemini-4-neon'"
+          },
+          {
+            "entity_id": "lsn_win_rename_01",
+            "from_state": "ratified",
+            "to_state": "graduated",
+            "reason": "graduated to orc_win_rename_01"
+          }
+        ],
+        "kpis": {
+          "episodes": 16,
+          "gen1_pass_rate": 0.875,
+          "redundant_tests_avoided": 25,
+          "ratified": 1,
+          "graduated": 1,
+          "reverted": 0,
+          "tombstoned": 1,
+          "stale_anchors": 0
+        },
+        "lesson_stamps": {
+          "lsn_bad_skip_02": "sha256-c1:563fe6cae9899e225bfdb01dbf42a610bc36b7b18b715029cc9f3b818ca1d622",
+          "lsn_stable_guard_03": "sha256-c1:f50134227bb7d45ec6dd71fee8a2423f4079a8c3fff534dd1cdbfd7ccc3ab56d",
+          "lsn_win_rename_01": "sha256-c1:12b47c50ead9f8c958356fd051fe646862ee6c8f42c027b4d12308c6074c05c2"
+        },
+        "oracle_stamps": {
+          "orc_win_rename_01": "sha256-c1:2e051bdd9501bc2d1e3b96e58e18787f2049c02beef9e6468ab04fa623127793"
+        }
+      }
+    }
+  ]
+}
