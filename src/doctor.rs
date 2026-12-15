@@ -176,14 +176,14 @@ fn classify(
             None,
         );
     }
-    let torn = (ph.torn_tail_bytes > 0)
-        .then(|| {
-            format!(
-                " ({} torn WAL bytes pending quarantine)",
-                ph.torn_tail_bytes
-            )
-        })
-        .unwrap_or_default();
+    let torn = if ph.torn_tail_bytes > 0 {
+        format!(
+            " ({} torn WAL bytes pending quarantine)",
+            ph.torn_tail_bytes
+        )
+    } else {
+        String::new()
+    };
     let has = |s: &StoreState| {
         !(s.episodes.is_empty()
             && s.lessons.is_empty()

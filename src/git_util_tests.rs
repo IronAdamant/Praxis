@@ -44,6 +44,21 @@ fn parse_diff_hunks_and_shell_resolution() {
     )));
     #[cfg(unix)]
     assert!(resolve_posix_shell().is_some());
+    #[cfg(windows)]
+    {
+        let dir = std::env::temp_dir().join(format!("praxis-shim-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("demo_tool"), "#!/bin/sh\n").unwrap();
+        fs::write(dir.join("demo_tool.cmd"), "@echo ok\r\n").unwrap();
+        let found = resolve_path_shim_in("demo_tool", dir.as_os_str()).unwrap();
+        assert_eq!(found, dir.join("demo_tool.cmd"));
+        assert!(resolve_path_shim_in("demo_tool.cmd", dir.as_os_str()).is_none());
+        assert!(resolve_cmd_bin("cmd")
+            .file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("cmd.exe")));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 #[test]

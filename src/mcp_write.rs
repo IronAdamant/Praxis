@@ -86,10 +86,17 @@ pub(super) fn do_ingest(paths: &StorePaths, a: &JsonValue) -> TRes {
     }
     if let Some(raw) = astr(a, "from_log") {
         let ok = !raw.contains('\n') && !raw.contains('\r') && raw.len() < 256;
+        let b = raw.as_bytes();
+        let win_abs = raw.starts_with('\\')
+            || (b.len() >= 3
+                && b[0].is_ascii_alphabetic()
+                && b[1] == b':'
+                && matches!(b[2], b'\\' | b'/'));
         let esc = raw.starts_with('/')
             || raw.starts_with("..")
             || raw.contains("/../")
-            || raw.contains("\\..\\");
+            || raw.contains("\\..\\")
+            || win_abs;
         let txt = match rp.filter(|r| ok && (esc || fs::symlink_metadata(r.join(raw)).is_ok())) {
             Some(r) => read_confined(r, raw).map_err(pe)?,
             None => raw.into(),
@@ -425,9 +432,39 @@ mod tests {
             r#"{"bundle_path":"../out.jsonl"}"#,
         );
         let (ige, eige) = call(&mut srv, "praxis_ingest", r#"{"from_log":"../out.log"}"#);
-        assert!(
-            erpe && rpe.contains("PATH_CONFINEMENT") && eige && ige.contains("PATH_CONFINEMENT")
+        let (wge, ewge) = call(
+            &mut srv,
+            "praxis_ingest",
+            r#"{"from_log":"C:\\nonexistent\\secret.log"}"#,
         );
+        assert!(
+            erpe && rpe.contains("PATH_CONFINEMENT")
+                && eige
+                && ige.contains("PATH_CONFINEMENT")
+                && ewge
+                && wge.contains("PATH_CONFINEMENT")
+        );
+
+        // praxis_test_plan works cleanly without `diff` in a non-git directory (#153).
+        let nogit = repo
+            .parent()
+            .unwrap()
+            .join(format!("praxis-nogit-{}", random_hex(6)));
+        fs::create_dir_all(&nogit).unwrap();
+        let mut ngsrv = PraxisMcpServer::new(Some(nogit.clone()), Access::ReadWrite)
+            .with_store_dirs(None, Some(glob.clone()))
+            .with_env(None, None, "praxis_", false);
+        let (ngtp, engtp) = call(
+            &mut ngsrv,
+            "praxis_test_plan",
+            r#"{"files":["src/lib.rs"]}"#,
+        );
+        assert!(
+            !engtp
+                && unfence_json(&ngtp).get("verdict").is_some()
+                && !nogit.join(".praxis").exists()
+        );
+        let _ = fs::remove_dir_all(&nogit);
 
         // Verify replay reflects persisted store without mutating it
         let (rep2, er2) = call(&mut srv, "praxis_replay", r#"{}"#);

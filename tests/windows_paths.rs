@@ -286,6 +286,24 @@ fn reserved_windows_device_names_case_folding_and_259_char_guard() {
             "case-variant .PRAXIS/ must forbid all symlinks"
         );
     }
+
+    // Windows same-drive CWD regression: bare drive prefix (`C:`) canonicalizes to CWD on that
+    // drive, so `confine_to_root(&cwd, "C:\\outside\\secret.log")` MUST still fail closed.
+    #[cfg(windows)]
+    {
+        let cwd = std::env::current_dir().unwrap();
+        let cwd_s = cwd.to_string_lossy();
+        if cwd_s.len() >= 2 && cwd_s.as_bytes()[1] == b':' {
+            let outside = format!("{}\\praxis_outside_escape_test\\secret.log", &cwd_s[..2]);
+            let err = confine_to_root(&cwd, Path::new(&outside)).unwrap_err();
+            assert_eq!(
+                err.code,
+                ErrorCode::PathConfinement,
+                "same-drive absolute path '{outside}' escaped confinement under '{}'",
+                cwd.display()
+            );
+        }
+    }
 }
 
 #[test]

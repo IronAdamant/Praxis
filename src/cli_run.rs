@@ -119,6 +119,51 @@ pub struct RunOutcome {
 
 type LiveSink = Box<dyn Write + Send>;
 
+fn write_or_replace(w: &mut dyn Write, bytes: &[u8]) {
+    if let Err(e) = w.write_all(bytes) {
+        if e.kind() == io::ErrorKind::InvalidData {
+            let _ = w.write_all("\u{FFFD}".as_bytes());
+        }
+    }
+}
+
+fn flush_utf8_chunk(w: &mut dyn Write, pending: &mut Vec<u8>, slice: &[u8]) {
+    let data: &[u8] = if pending.is_empty() {
+        slice
+    } else {
+        pending.extend_from_slice(slice);
+        pending.as_slice()
+    };
+    let (mut off, mut tail_start) = (0, data.len());
+    while off < data.len() {
+        match std::str::from_utf8(&data[off..]) {
+            Ok(valid) => {
+                let _ = w.write_all(valid.as_bytes());
+                off = data.len();
+            }
+            Err(e) => {
+                let n = e.valid_up_to();
+                if n > 0 {
+                    let _ = w.write_all(&data[off..off + n]);
+                    off += n;
+                }
+                match e.error_len() {
+                    Some(bad) => {
+                        write_or_replace(w, &data[off..off + bad]);
+                        off += bad;
+                    }
+                    None => {
+                        tail_start = off;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    *pending = data[tail_start..].to_vec();
+    let _ = w.flush();
+}
+
 fn drain_pipe<R: Read>(
     mut reader: R,
     mut sink: Option<LiveSink>,
@@ -126,6 +171,7 @@ fn drain_pipe<R: Read>(
 ) -> (String, u64, bool) {
     let mut cap = HeadTailCap::new(max_capture);
     let mut buf = [0u8; READ_CHUNK_BYTES];
+    let mut pending = Vec::new();
     loop {
         match reader.read(&mut buf) {
             Ok(0) => break,
@@ -133,17 +179,29 @@ fn drain_pipe<R: Read>(
                 let slice = &buf[..n];
                 cap.push(slice);
                 if let Some(w) = sink.as_mut() {
-                    let _ = w.write_all(slice);
-                    let _ = w.flush();
+                    flush_utf8_chunk(w.as_mut(), &mut pending, slice);
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(_) => break,
         }
     }
+    if !pending.is_empty() {
+        if let Some(w) = sink.as_mut() {
+            write_or_replace(w.as_mut(), &pending);
+            let _ = w.flush();
+        }
+    }
     let total = cap.total_bytes();
     let trunc = cap.truncated();
     (cap.into_string(), total, trunc)
+}
+
+/// On Windows, NTSTATUS exception/abort exit codes (`0xC000_0000..=0xCFFF_FFFF`,
+/// e.g. `STATUS_ACCESS_VIOLATION` or `STATUS_CONTROL_C_EXIT`) indicate abnormal termination,
+/// while ordinary negative error codes like `-1` (`0xFFFF_FFFF`) do not.
+fn is_abnormal_exit_code(code: i32) -> bool {
+    cfg!(windows) && ((code as u32) & 0xF000_0000) == 0xC000_0000
 }
 
 fn preview_tail_safe(s: &str, max_bytes: usize) -> String {
@@ -208,7 +266,7 @@ pub fn run_streaming(
     let (exit_code, abnormal) = match status {
         Ok(st) => {
             if let Some(code) = st.code() {
-                (code, false)
+                (code, is_abnormal_exit_code(code))
             } else {
                 #[cfg(unix)]
                 let code = {
@@ -398,5 +456,32 @@ mod tests {
         let ex = ext::extract_from_log(&out.stdout, None, &[]);
         assert_eq!(ex.signals.tests_executed, 3);
         assert!(ex.signals.denominator_honest);
+
+        // Strict UTF-8 sink (simulating Windows WriteConsoleW): split multi-byte char + invalid byte.
+        struct StrictUtf8Sink(Vec<u8>);
+        impl Write for StrictUtf8Sink {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                if std::str::from_utf8(buf).is_err() {
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "invalid utf8"));
+                }
+                self.0.extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let (mut strict, mut pending) = (StrictUtf8Sink(Vec::new()), Vec::new());
+        let check = "✓".as_bytes(); // [0xE2, 0x9C, 0x93]
+        flush_utf8_chunk(&mut strict, &mut pending, &[b'a', check[0], check[1]]);
+        flush_utf8_chunk(&mut strict, &mut pending, &[check[2], 0xFF, b'b']);
+        assert!(pending.is_empty());
+        assert_eq!(String::from_utf8(strict.0).unwrap(), "a✓\u{FFFD}b");
+
+        assert_eq!(is_abnormal_exit_code(0xC000_0005_u32 as i32), cfg!(windows));
+        assert_eq!(is_abnormal_exit_code(0xC000_013A_u32 as i32), cfg!(windows));
+        assert!(!is_abnormal_exit_code(0));
+        assert!(!is_abnormal_exit_code(1));
+        assert!(!is_abnormal_exit_code(-1));
     }
 }

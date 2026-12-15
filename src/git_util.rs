@@ -159,12 +159,47 @@ pub fn resolve_posix_shell() -> Option<PathBuf> {
     resolve_posix_shell_inner()
 }
 
-/// Resolve a command binary: on Windows, maps bare `sh`/`sh.exe` via [`resolve_posix_shell`].
+#[cfg(windows)]
+fn resolve_path_shim_in(bin: &str, path_os: &std::ffi::OsStr) -> Option<PathBuf> {
+    if bin.is_empty() || bin.contains(['/', '\\', ':']) {
+        return None;
+    }
+    let has_exec_ext = Path::new(bin)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| {
+            ["exe", "com", "cmd", "bat"]
+                .iter()
+                .any(|x| e.eq_ignore_ascii_case(x))
+        });
+    if has_exec_ext {
+        return None;
+    }
+    for dir in env::split_paths(path_os) {
+        for ext in ["exe", "com", "cmd", "bat"] {
+            let cand = dir.join(format!("{bin}.{ext}"));
+            if !is_wsl_bash_path(&cand) && is_exec(&cand) {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+/// Resolve a command binary: on Windows, maps bare `sh`/`sh.exe` via [`resolve_posix_shell`]
+/// and resolves bare `PATH` shims (`.exe`, `.com`, `.cmd`, `.bat`) such as `npm`/`pnpm`.
 pub fn resolve_cmd_bin(bin: &str) -> PathBuf {
     #[cfg(windows)]
-    if bin.eq_ignore_ascii_case("sh") || bin.eq_ignore_ascii_case("sh.exe") {
-        if let Some(sh) = resolve_posix_shell() {
-            return sh;
+    {
+        if bin.eq_ignore_ascii_case("sh") || bin.eq_ignore_ascii_case("sh.exe") {
+            if let Some(sh) = resolve_posix_shell() {
+                return sh;
+            }
+        }
+        if let Some(pv) = env::var_os("PATH") {
+            if let Some(shim) = resolve_path_shim_in(bin, &pv) {
+                return shim;
+            }
         }
     }
     PathBuf::from(bin)

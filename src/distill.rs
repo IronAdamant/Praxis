@@ -85,7 +85,11 @@ pub(crate) fn slugify(raw: &str, max: usize) -> String {
 
 fn ne<'a>(a: &'a str, b: &'a str) -> &'a str {
     let t = a.trim();
-    t.is_empty().then(|| b.trim()).unwrap_or(t)
+    if t.is_empty() {
+        b.trim()
+    } else {
+        t
+    }
 }
 
 fn home_span(b: &[u8], i: usize) -> Option<usize> {
@@ -299,12 +303,14 @@ fn draft_of(
         };
         let it = [("Causal fact", cf), ("Avoid", de), ("Guardrail", gr)].into_iter();
         let pts: Vec<_> = it
-            .filter_map(|(k, v)| (!v.is_empty()).then(|| format!("{k}: {v}")))
+            .filter(|&(_, v)| !v.is_empty())
+            .map(|(k, v)| format!("{k}: {v}"))
             .collect();
         l.body = truncate_utf8(&pts.join("\n"), lim);
         ms.error_keys.push(rk.into());
         ms.path_globs.push(d.file_glob.trim().into());
-    } else if let Some(g) = grp.filter(ok_g) {
+    } else {
+        let g = grp.filter(ok_g)?;
         let fc = g.fc.unwrap_or_default();
         let gl: Vec<_> = g.globs.iter().take(3).cloned().collect();
         let hint = if gl.is_empty() {
@@ -321,8 +327,6 @@ fn draft_of(
             lim,
         );
         ms.error_keys.push(g.raw.clone());
-    } else {
-        return None;
     }
     let (mut mn, mut mx) = (u64::MAX, 0u64);
     if let Some(g) = grp {

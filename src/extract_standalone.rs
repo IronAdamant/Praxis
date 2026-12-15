@@ -247,10 +247,11 @@ pub fn parse_test_output(raw: &str) -> TestRunSummary {
                     },
                 );
             }
-            _ if (t == "ok" || t.starts_with("ok ")) && !gok => {
-                if th || t[2..].trim().starts_with(|c: char| c.is_ascii_digit()) {
-                    (th, ()) = (true, if tskip(t) { tc.2 += 1 } else { tc.0 += 1 });
-                }
+            _ if (t == "ok" || t.starts_with("ok "))
+                && !gok
+                && (th || t[2..].trim().starts_with(|c: char| c.is_ascii_digit())) =>
+            {
+                (th, ()) = (true, if tskip(t) { tc.2 += 1 } else { tc.0 += 1 });
             }
             _ => {}
         }
@@ -317,7 +318,7 @@ pub fn parse_test_output(raw: &str) -> TestRunSummary {
         let c = counts(s);
         (c.0, c.1.max(jsf), c.2)
     });
-    let tok = !tb && tp.map_or(true, |n| tc.0 + tc.1 + tc.2 >= n);
+    let tok = !tb && tp.is_none_or(|n| tc.0 + tc.1 + tc.2 >= n);
     let table = [
         (csr || csl, Cargo, cc, csr || (cc.0 | cc.1) > 0),
         (vit, Vitest, vl.map_or((0, 0, 0), counts), true),

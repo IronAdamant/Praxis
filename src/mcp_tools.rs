@@ -258,13 +258,19 @@ fn do_test_plan(paths: &StorePaths, a: &JsonValue) -> TRes {
     let (c, files) = (Ctx::load(paths)?, astrs(a, "files")?);
     let (r, orcs) = (c.rp()?, c.oracles());
     let sn = Ctx::suite_of(r);
+    let base_ref = astr(a, "base_ref").unwrap_or("HEAD");
+    let diff_override = a.get("diff").and_then(JsonValue::as_str).or_else(|| {
+        let no_h = git_util::repo_root(r).is_none()
+            || (base_ref == "HEAD" && git_util::head_commit_hash(r).is_none());
+        no_h.then_some("")
+    });
     let req = test_plan::TestPlanRequest {
         repo_root: r,
-        base_ref: astr(a, "base_ref").unwrap_or("HEAD"),
+        base_ref,
         files: &files,
         suite: Some(&sn),
         oracles: &orcs,
-        diff_override: a.get("diff").and_then(JsonValue::as_str),
+        diff_override,
     };
     fenced_ok(test_plan::compute_test_plan(&req).map_err(pe)?.to_json())
 }

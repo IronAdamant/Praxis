@@ -273,7 +273,11 @@ fn load_and_heal(dir: &Path) -> Res<(StoreState, usize, usize)> {
     if torn > 0 {
         let (wp, tail, ts, mut seq) = (dir.join(WAL), &raw[off..], utc_compact(), 0u32);
         let tp = loop {
-            let sfx = (seq > 0).then(|| format!(".{seq}")).unwrap_or_default();
+            let sfx = if seq > 0 {
+                format!(".{seq}")
+            } else {
+                String::new()
+            };
             let c = dir.join(format!("{WAL}.{ts}{sfx}.torn"));
             if write_new(&c, tail)? {
                 break c;

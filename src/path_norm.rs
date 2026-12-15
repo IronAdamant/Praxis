@@ -243,6 +243,9 @@ fn resolve_rel(root: &Path, canon_root: &Path, target: &Path) -> Result<PathBuf,
     let mut prefix = PathBuf::new();
     for comp in target.components() {
         prefix.push(comp);
+        if matches!(comp, Component::Prefix(_)) {
+            continue;
+        }
         if fs::canonicalize(&prefix).ok().as_deref() == Some(canon_root) {
             if let Ok(r) = target.strip_prefix(&prefix) {
                 return Ok(r.to_path_buf());
