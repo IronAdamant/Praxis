@@ -456,8 +456,13 @@ mod tests {
         let bp = w("b.jsonl", "{\"id\":\"ep_r1\",\"seq\":1,\"signals\":{\"gen1_pass\":true,\"denominator_honest\":true,\"redundant_tests_avoided\":3}}\n");
         let rep = r(&format!("replay --bundle {bp}")).1;
         let sav = rep.get("kpis").unwrap().get("redundant_tests_avoided");
-        let r_ok = sav == Some(&Int(3)) && r("run -- sh -c true").0 == 0;
-        assert!(r_ok && r("run -- sh -c false").0 == 1);
+        let (c_ok, c_bad) = if cfg!(windows) {
+            ("run -- cmd /C exit 0", "run -- cmd /C exit 1")
+        } else {
+            ("run -- sh -c true", "run -- sh -c false")
+        };
+        let r_ok = sav == Some(&Int(3)) && r(c_ok).0 == 0;
+        assert!(r_ok && r(c_bad).0 == 1);
         assert_eq!(r("promote --id lsn_1 --target relatum").0, 1);
         let has_ssh = praxis::velum::os_tools::probe_binary("ssh-keygen")
             == praxis::velum::os_tools::ToolLedgerState::Pass;

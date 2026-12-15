@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 use crate::extract_standalone::{detect_languages, scan_diff_suppressions};
 use crate::git_util;
 use crate::path_norm::{
-    check_no_symlink_components, confine_to_root, glob_match, normalize_posix_rel,
-    strip_windows_device_prefix, validate_windows_path, WINDOWS_MAX_PATH_SAFE,
+    check_no_symlink_components, confine_to_root, glob_match, is_symlink_or_reparse,
+    is_symlink_path, normalize_posix_rel, strip_windows_device_prefix, validate_windows_path,
+    WINDOWS_MAX_PATH_SAFE,
 };
 use crate::schema::{ErrorCode, OracleKind, OraclePack, OracleState, PraxisError, RiskTier};
 use crate::velum::json::JsonValue;
@@ -140,10 +141,8 @@ fn confine_strict(root: &Path, raw: &str) -> Result<PathBuf, PraxisError> {
 }
 
 fn snap_tree(root: &Path, skip_git: bool) -> Result<BTreeSet<String>, PraxisError> {
-    let (mut out, mut st) = (
-        BTreeSet::new(),
-        vec![(root.to_path_buf(), String::new(), 0)],
-    );
+    let mut out = BTreeSet::new();
+    let mut st = vec![(root.to_path_buf(), String::new(), 0)];
     while let Some((dir, rel, d)) = st.pop() {
         if d > 64 {
             continue;
@@ -154,8 +153,11 @@ fn snap_tree(root: &Path, skip_git: bool) -> Result<BTreeSet<String>, PraxisErro
             out.insert(sub.clone());
             let sk = (skip_git && sub == ".git")
                 || matches!(sub.as_str(), ".git/objects" | "target" | "node_modules");
-            if e.file_type().is_ok_and(|t| t.is_dir() && !t.is_symlink()) && !sk {
-                st.push((e.path(), sub, d + 1));
+            let p = e.path();
+            if !sk
+                && fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir() && !is_symlink_or_reparse(&m))
+            {
+                st.push((p, sub, d + 1));
             }
         }
     }
@@ -167,7 +169,7 @@ fn run_cmd(cwd: &Path, argv: &[String], to: Duration) -> Result<(i32, bool, Stri
     if bin.is_empty() || bin.contains('\0') {
         return Err("invalid binary".into());
     }
-    let mut c = Command::new(bin);
+    let mut c = Command::new(git_util::resolve_cmd_bin(bin));
     c.args(args).current_dir(cwd).env("GIT_OPTIONAL_LOCKS", "0");
     c.env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
     c.stdout(Stdio::null()).stderr(Stdio::piped());
@@ -351,7 +353,7 @@ fn run_diff_scan(sp: &JsonValue, root: &Path) -> Result<(Vec<String>, String), S
 }
 
 fn bad_target(sp: &JsonValue, root: &Path) -> Option<PraxisError> {
-    if matches!(fs::symlink_metadata(root), Ok(m) if m.file_type().is_symlink()) {
+    if is_symlink_path(root) {
         let p = root.display().to_string();
         return Some(PraxisError::with_path(
             ErrorCode::SymlinkEscape,
@@ -500,27 +502,27 @@ mod tests {
         let df = run_oracle(&dep, &repo, true);
         apply_oracle_run_telemetry(&mut dep, &df);
         assert!(!df.passed && df.caught_defect && !df.quarantined && dep.telemetry.catches == 1);
-        assert_eq!(dep.state, OracleState::Active);
-
         let sup = "#[allow(dead_code)]\npub fn ok() -> bool { true }\n";
         fs::write(repo.join("src/lib.rs"), sup).unwrap();
-        assert!(!run_oracle(&packs[2], &repo, false).passed);
+        assert!(dep.state == OracleState::Active && !run_oracle(&packs[2], &repo, false).passed);
 
         let mut ro = packs[0].clone();
-        let cmd = JsonValue::parse(r#"[["sh","-c","echo x > leak.tmp"]]"#).unwrap();
-        ro.spec.set_key("commands", cmd);
+        #[cfg(windows)]
+        let cstr = r#"[["cmd","/C","echo x > leak.tmp"]]"#;
+        #[cfg(not(windows))]
+        let cstr = r#"[["sh","-c","echo x > leak.tmp"]]"#;
+        ro.spec.set_key("commands", JsonValue::parse(cstr).unwrap());
         let qr = run_oracle(&ro, &clean, true);
         apply_oracle_run_telemetry(&mut ro, &qr);
         assert!(!qr.passed && qr.fixture_defect && qr.quarantined && !qr.caught_defect);
-        assert_eq!(ro.state, OracleState::QuarantinedOracle);
 
         let mut two = packs[2].clone();
         let mut fx = run_oracle(&two, &clean, false);
         (fx.passed, fx.fixture_defect, fx.quarantined) = (false, true, false);
         apply_oracle_run_telemetry(&mut two, &fx);
-        assert_eq!(two.state, OracleState::Active);
+        assert!(ro.state == OracleState::QuarantinedOracle && two.state == OracleState::Active);
         apply_oracle_run_telemetry(&mut two, &fx);
-        assert_eq!(two.state, OracleState::QuarantinedOracle);
+        assert!(two.state == OracleState::QuarantinedOracle && !repo.join(".praxis").exists());
 
         #[cfg(unix)]
         {
@@ -534,7 +536,6 @@ mod tests {
             assert!(!sr.passed && sr.findings.iter().any(|f| f.contains("SYMLINK_ESCAPE")));
             let _ = fs::remove_file(&ext);
         }
-        assert!(!repo.join(".praxis").exists());
         let _ = (fs::remove_dir_all(&repo), fs::remove_dir_all(&clean));
     }
 }

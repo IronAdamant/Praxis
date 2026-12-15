@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use crate::path_norm::is_symlink_or_reparse;
 use crate::schema::{ErrorCode, Lesson, PraxisError, SCHEMA_VERSION};
 use crate::sigillum_core::{self, Scheme, Stamp};
 use crate::velum::json::JsonValue;
@@ -298,14 +299,18 @@ pub fn verify_constitution_sig(tp: &Path, sp: &Path, ap: &Path) -> Result<(), Pr
         return Err(err_p(ErrorCode::PathConfinement, "non-UTF-8 path", tp));
     };
     let pls: &[&[u8]] = if c1 == raw { &[&c1] } else { &[&c1, &raw] };
+    // Win32-OpenSSH `ssh-keygen.exe` aborts (exit 255) under `env_clear()` without `ProgramData`.
+    let pd = std::env::var("ProgramData").ok();
+    let ev = pd.as_deref().map(|v| [("ProgramData", v)]);
+    let ev = ev.as_ref().map_or(&[][..], |a| &a[..]);
     let run = |bin, args: &[&str], st| -> Result<Vec<u8>, String> {
-        let o = run_with_deadline(bin, args, st, Duration::from_secs(10), 65536, &[])
+        let o = run_with_deadline(bin, args, st, Duration::from_secs(10), 65536, ev)
             .map_err(|e| e.to_string())?;
         if !o.timed_out && o.exit_code == 0 {
-            Ok(o.stdout)
-        } else {
-            Err(String::from_utf8_lossy(&o.stderr).trim().into())
+            return Ok(o.stdout);
         }
+        let m = [&o.stdout, &o.stderr][usize::from(!o.stderr.is_empty())];
+        Err(String::from_utf8_lossy(m).trim().into())
     };
     let mut last = String::new();
     if probe_binary("sigillum") == ToolLedgerState::Pass {
@@ -313,14 +318,12 @@ pub fn verify_constitution_sig(tp: &Path, sp: &Path, ap: &Path) -> Result<(), Pr
             for ns in SIG_NS {
                 let mut a = vec!["verify-sig", "--signers", as_, "--sig", ss];
                 a.extend(["--namespace", ns]);
-                if i == 1 {
-                    a.push("--raw");
-                }
+                (i == 1).then(|| a.push("--raw"));
                 a.push(ts);
-                match run("sigillum", &a, None) {
-                    Ok(_) => return Ok(()),
-                    Err(e) => last = e,
-                }
+                let Err(e) = run("sigillum", &a, None) else {
+                    return Ok(());
+                };
+                last = e;
             }
         }
         return Err(tamp(format!("sigillum verify-sig failed: {last}"), sp));
@@ -333,10 +336,10 @@ pub fn verify_constitution_sig(tp: &Path, sp: &Path, ap: &Path) -> Result<(), Pr
             for pl in pls {
                 for ns in SIG_NS {
                     let a = ["-Y", "verify", "-f", as_, "-I", pr, "-n", ns, "-s", ss];
-                    match run("ssh-keygen", &a, Some(pl)) {
-                        Ok(_) => return Ok(()),
-                        Err(e) => last = e,
-                    }
+                    let Err(e) = run("ssh-keygen", &a, Some(pl)) else {
+                        return Ok(());
+                    };
+                    last = e;
                 }
             }
         }
@@ -362,7 +365,7 @@ pub fn write_initial_constitution(dir: &Path, c: &Constitution) -> Result<String
 fn probe_path(p: &Path, dir: bool, create: bool) -> Result<bool, PraxisError> {
     let bad = [ErrorCode::ConstitutionTampered, ErrorCode::IoError][usize::from(dir)];
     match fs::symlink_metadata(p) {
-        Ok(m) if m.file_type().is_symlink() => Err(err_p(ErrorCode::SymlinkEscape, "symlink", p)),
+        Ok(m) if is_symlink_or_reparse(&m) => Err(err_p(ErrorCode::SymlinkEscape, "symlink", p)),
         Ok(m) if (dir && m.is_dir()) || (!dir && m.file_type().is_file()) => Ok(true),
         Ok(_) => Err(err_p(bad, "bad file type", p)),
         Err(e) if e.kind() == ErrorKind::NotFound && dir && create => {

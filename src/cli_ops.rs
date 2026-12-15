@@ -222,7 +222,7 @@ fn persist_ep(
 }
 
 fn atomic_write(dir: &Path, dst: &Path, pfx: &str, bytes: &[u8]) -> Res<()> {
-    if matches!(fs::symlink_metadata(dst), Ok(m) if m.file_type().is_symlink()) {
+    if praxis::path_norm::is_symlink_path(dst) {
         return Err(errp(ErrorCode::SymlinkEscape, "symlink target", dst));
     }
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -368,7 +368,7 @@ pub fn cmd_evaluate(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
 }
 
 fn run_out(cmd: &[String], cwd: &Path) -> (i32, bool, String, String) {
-    let out = ProcCommand::new(&cmd[0])
+    let out = ProcCommand::new(git_util::resolve_cmd_bin(&cmd[0]))
         .args(&cmd[1..])
         .current_dir(cwd)
         .output();
@@ -476,7 +476,7 @@ pub fn cmd_constitution_edit(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     if let Some(r) = gr.filter(|r| r.exists() && tgt.starts_with(r)) {
         check_no_symlink_components(r, tgt.strip_prefix(r).unwrap_or(&tgt))?;
     }
-    if matches!(fs::symlink_metadata(&tgt), Ok(m) if m.file_type().is_symlink()) {
+    if praxis::path_norm::is_symlink_path(&tgt) {
         return Err(errp(ErrorCode::SymlinkEscape, "symlink dir", &tgt));
     }
     fs::create_dir_all(&tgt).map_err(|e| pio(&tgt, e))?;

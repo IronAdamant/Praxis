@@ -22,6 +22,24 @@ fn sym_err(path: &Path, msg: impl Into<String>) -> PraxisError {
     PraxisError::with_path(ErrorCode::SymlinkEscape, msg, path.display().to_string())
 }
 
+/// True if `meta` is a symlink or (on Windows) an NTFS reparse point / junction.
+#[cfg(windows)]
+pub fn is_symlink_or_reparse(meta: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    meta.file_type().is_symlink() || (meta.file_attributes() & 0x0400) != 0
+}
+
+/// True if `meta` is a symlink or (on Windows) an NTFS reparse point / junction.
+#[cfg(not(windows))]
+pub fn is_symlink_or_reparse(meta: &fs::Metadata) -> bool {
+    meta.file_type().is_symlink()
+}
+
+/// True if `path` exists as a symlink or (on Windows) an NTFS reparse point / junction.
+pub fn is_symlink_path(path: &Path) -> bool {
+    matches!(fs::symlink_metadata(path), Ok(m) if is_symlink_or_reparse(&m))
+}
+
 fn is_drive_root(seg: &str) -> bool {
     let b = seg.as_bytes();
     b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
@@ -270,7 +288,7 @@ fn walk_confined(
             continue;
         }
         match fs::symlink_metadata(&cur) {
-            Ok(meta) if meta.file_type().is_symlink() => {
+            Ok(meta) if is_symlink_or_reparse(&meta) => {
                 if forbid_all_symlinks || in_praxis {
                     let msg = if in_praxis {
                         "symlink inside .praxis/ is forbidden"
@@ -364,16 +382,31 @@ fn tokenize_glob(pat: &str) -> Vec<GlobTok> {
     toks
 }
 
+fn norm_ref(s: &str) -> std::borrow::Cow<'_, str> {
+    if !s.contains('\\')
+        && !s.contains("//")
+        && !s.starts_with("./")
+        && !s.contains("/.")
+        && s != "."
+    {
+        std::borrow::Cow::Borrowed(s)
+    } else {
+        std::borrow::Cow::Owned(normalize_posix_rel(s))
+    }
+}
+
 /// Match `path` against `pattern` over normalized POSIX paths (`*`, `**`, `?`).
 /// Polynomial-time DP (`O(pattern * path)`), immune to ReDoS backtracking.
 pub fn glob_match(pattern: &str, path: &str) -> bool {
-    let toks = tokenize_glob(&normalize_posix_rel(pattern));
-    let s: Vec<char> = normalize_posix_rel(path).chars().collect();
+    let toks = tokenize_glob(&norm_ref(pattern));
+    let s: Vec<char> = norm_ref(path).chars().collect();
     let n = s.len();
     let mut prev = vec![false; n + 1];
+    let mut next = vec![false; n + 1];
     prev[0] = true;
     for tok in toks {
-        let (mut next, mut flag) = (vec![false; n + 1], false);
+        next.fill(false);
+        let mut flag = false;
         for j in 0..=n {
             match tok {
                 GlobTok::AnyDir => {
@@ -406,7 +439,7 @@ pub fn glob_match(pattern: &str, path: &str) -> bool {
                 GlobTok::Lit(ch) => next[j] = j > 0 && prev[j - 1] && s[j - 1] == ch,
             }
         }
-        prev = next;
+        std::mem::swap(&mut prev, &mut next);
     }
     prev[n]
 }
@@ -430,63 +463,33 @@ mod tests {
             ("".into(), "../a".into())
         );
         assert_eq!(normalize_posix_rel("a/b/../c"), "a/c");
-        assert_eq!(
-            strip_windows_device_prefix(r"\\?\C:\repo\a.rs"),
-            "C:/repo/a.rs"
+        let (sw, ns, vw) = (
+            strip_windows_device_prefix,
+            normalize_ntfs_segment,
+            validate_windows_path,
         );
-        assert_eq!(
-            strip_windows_device_prefix(r"\\.\C:\repo\a.rs"),
-            "C:/repo/a.rs"
-        );
-        assert_eq!(strip_windows_device_prefix(r"\\?\UNC\s\sh\a"), "//s/sh/a");
-        assert_eq!(normalize_ntfs_segment("file.rs::$DATA", false), "file.rs");
-        assert_eq!(normalize_ntfs_segment("file.rs:ads", false), "file.rs");
-        assert_eq!(
-            normalize_ntfs_segment("policy.toml. . ", false),
-            "policy.toml"
-        );
-        assert_eq!(normalize_ntfs_segment(".. ", false), "..");
-        assert_eq!(normalize_ntfs_segment("C:", true), "C:");
-        assert_eq!(normalize_ntfs_segment("C:foo.rs.:ads", true), "C:foo.rs");
-        assert_eq!(normalize_ntfs_segment("C:::$DATA", true), "C");
+        assert_eq!(sw(r"\\?\C:\repo\a.rs"), "C:/repo/a.rs");
+        assert_eq!(sw(r"\\.\C:\repo\a.rs"), "C:/repo/a.rs");
+        assert_eq!(sw(r"\\?\UNC\s\sh\a"), "//s/sh/a");
+        assert_eq!(ns("file.rs::$DATA", false), "file.rs");
+        assert_eq!(ns("file.rs:ads", false), "file.rs");
+        assert_eq!(ns("policy.toml. . ", false), "policy.toml");
+        assert_eq!(ns(".. ", false), "..");
+        assert_eq!(ns("C:", true), "C:");
+        assert_eq!(ns("C:foo.rs.:ads", true), "C:foo.rs");
+        assert_eq!(ns("C:::$DATA", true), "C");
         assert_eq!(
             normalize_ntfs_path(r"\\?\C:\r\.\s\..\f.rs.::$DATA"),
             "C:/r/f.rs"
         );
-        assert_eq!(
-            validate_windows_path(r"\\?\C:\repo\src\lib.rs").unwrap(),
-            "C:/repo/src/lib.rs"
-        );
-        let bads = [
-            "con",
-            "src/CON.txt",
-            "src/nul.rs",
-            "aux",
-            "PRN.log",
-            "com1",
-            "COM9.json",
-            "lpt1.txt",
-            "LPT9",
-            r"\\.\NUL",
-            "src/f.rs::$DATA",
-            "src/f.rs:ads",
-            "src/p.toml.",
-            "src/p.toml ",
-            "src/.. ",
-        ];
-        for b in bads {
-            assert_eq!(
-                validate_windows_path(b).unwrap_err().code,
-                ErrorCode::PathConfinement,
-                "{b}"
-            );
+        assert_eq!(vw(r"\\?\C:\repo\src\lib.rs").unwrap(), "C:/repo/src/lib.rs");
+        let bads = r"con|src/CON.txt|src/nul.rs|aux|PRN.log|com1|COM9.json|lpt1.txt|LPT9|\\.\NUL|src/f.rs::$DATA|src/f.rs:ads|src/p.toml.|src/p.toml |src/.. ";
+        for b in bads.split('|') {
+            assert_eq!(vw(b).unwrap_err().code, ErrorCode::PathConfinement, "{b}");
         }
-        let long = validate_windows_path(&"a".repeat(259)).unwrap_err();
+        let long = vw(&"a".repeat(259)).unwrap_err();
         assert!(long.code == ErrorCode::PathConfinement && long.message.contains("PRAXIS_DIR"));
-        assert!(
-            validate_windows_path("src/console.rs").is_ok()
-                && validate_windows_path("src/com10.rs").is_ok()
-        );
+        assert!(vw("src/console.rs").is_ok() && vw("src/com10.rs").is_ok());
     }
 
     #[test]
@@ -505,7 +508,6 @@ mod tests {
         ));
     }
 
-    #[cfg(unix)]
     #[test]
     fn confinement_blocks_traversal_and_symlinks() {
         let base = scratch("confine");
@@ -514,22 +516,26 @@ mod tests {
         fs::create_dir_all(root.join(".praxis")).unwrap();
         fs::write(&outside, "secret").unwrap();
         fs::write(root.join("src/ok.rs"), "fn main(){}").unwrap();
-        std::os::unix::fs::symlink(&outside, root.join("src/esc")).unwrap();
-        std::os::unix::fs::symlink(root.join("src/ok.rs"), root.join(".praxis/in")).unwrap();
-        std::os::unix::fs::symlink(root.join("src/ok.rs"), root.join("src/int_ok")).unwrap();
         let c = |p| confine_to_root(&root, Path::new(p)).unwrap_err().code;
         assert_eq!(c("../outside.txt"), ErrorCode::PathConfinement);
-        assert_eq!(
-            (c("src/esc"), c(".praxis/in")),
-            (ErrorCode::SymlinkEscape, ErrorCode::SymlinkEscape)
-        );
-        assert!(confine_to_root(&root, Path::new("src/int_ok")).is_ok());
-        assert_eq!(
-            check_no_symlink_components(&root, Path::new("src/int_ok"))
-                .unwrap_err()
-                .code,
-            ErrorCode::SymlinkEscape
-        );
+        assert!(!is_symlink_path(&root.join("src/ok.rs")));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, root.join("src/esc")).unwrap();
+            std::os::unix::fs::symlink(root.join("src/ok.rs"), root.join(".praxis/in")).unwrap();
+            std::os::unix::fs::symlink(root.join("src/ok.rs"), root.join("src/int_ok")).unwrap();
+            assert_eq!(
+                (c("src/esc"), c(".praxis/in")),
+                (ErrorCode::SymlinkEscape, ErrorCode::SymlinkEscape)
+            );
+            assert!(confine_to_root(&root, Path::new("src/int_ok")).is_ok());
+            assert_eq!(
+                check_no_symlink_components(&root, Path::new("src/int_ok"))
+                    .unwrap_err()
+                    .code,
+                ErrorCode::SymlinkEscape
+            );
+        }
         let fut = confine_to_root(&root, Path::new(".praxis/future/state.wal")).unwrap();
         assert!(fut.ends_with(".praxis/future/state.wal") && !root.join(".praxis/future").exists());
         let _ = fs::remove_dir_all(&base);

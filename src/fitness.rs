@@ -483,7 +483,7 @@ mod tests {
         b5(&mut sr);
         let mut l2 = lsn("lr", Canary, 2, "V2");
         l2.match_spec.path_globs = vec!["src/a.rs".into()];
-        [lsn("lr", Ratified, 1, "V1"), l2].map(|x| sr.apply(&WalRecord::UpsertLesson(x)));
+        let _ = [lsn("lr", Ratified, 1, "V1"), l2].map(|x| sr.apply(&WalRecord::UpsertLesson(x)));
         let mut un = ep(6, "g4", "none", None, true);
         (un.touched_files, un.signals.suppressions_added) = (vec!["src/other.rs".into()], 1);
         assert!(evaluate_immediate_reverts(&sr, &c, &un).records.is_empty());

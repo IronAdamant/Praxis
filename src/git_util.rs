@@ -159,6 +159,17 @@ pub fn resolve_posix_shell() -> Option<PathBuf> {
     resolve_posix_shell_inner()
 }
 
+/// Resolve a command binary: on Windows, maps bare `sh`/`sh.exe` via [`resolve_posix_shell`].
+pub fn resolve_cmd_bin(bin: &str) -> PathBuf {
+    #[cfg(windows)]
+    if bin.eq_ignore_ascii_case("sh") || bin.eq_ignore_ascii_case("sh.exe") {
+        if let Some(sh) = resolve_posix_shell() {
+            return sh;
+        }
+    }
+    PathBuf::from(bin)
+}
+
 fn rev_parse(cwd: &Path, args: &[&str]) -> Option<String> {
     let out = run_git_ro(cwd, args).ok()?;
     let s = out
@@ -409,7 +420,7 @@ pub fn is_clean_head(root: &Path) -> Result<bool, PraxisError> {
 }
 
 fn refuse_sym(path: &Path) -> Result<(), PraxisError> {
-    if matches!(fs::symlink_metadata(path), Ok(m) if m.file_type().is_symlink()) {
+    if crate::path_norm::is_symlink_path(path) {
         return Err(PraxisError::with_path(
             ErrorCode::SymlinkEscape,
             "refusing symlink in git metadata",

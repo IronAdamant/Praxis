@@ -66,7 +66,16 @@ fn try_symlink_dir(src: &Path, dst: &Path) -> bool {
 
 #[cfg(windows)]
 fn try_symlink_dir(src: &Path, dst: &Path) -> bool {
-    std::os::windows::fs::symlink_dir(src, dst).is_ok()
+    if std::os::windows::fs::symlink_dir(src, dst).is_ok() {
+        return true;
+    }
+    std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(dst)
+        .arg(src)
+        .output()
+        .is_ok_and(|o| o.status.success())
+        && fs::symlink_metadata(dst).is_ok()
 }
 
 #[test]
@@ -494,12 +503,23 @@ fn oslock_mutual_exclusion_shared_non_creation_symlink_refusal_and_atomic_rename
     let outside = TempDir::new("outside");
     let sym_dir = td.path().join("esc_dir");
     if try_symlink_dir(outside.path(), &sym_dir) {
+        assert!(
+            praxis::path_norm::is_symlink_path(&sym_dir),
+            "symlink or NTFS junction must be detected by is_symlink_path"
+        );
         assert_eq!(
             confine_to_root(td.path(), Path::new("esc_dir/file.txt"))
                 .unwrap_err()
                 .code,
             ErrorCode::SymlinkEscape
         );
+        assert_eq!(
+            check_no_symlink_components(td.path(), Path::new("esc_dir/file.txt"))
+                .unwrap_err()
+                .code,
+            ErrorCode::SymlinkEscape
+        );
+        let _ = fs::remove_dir(&sym_dir).or_else(|_| fs::remove_file(&sym_dir));
     }
 
     assert!(is_readonly_error(&std::io::Error::from(
@@ -551,6 +571,12 @@ fn wsl_bash_path_refusal_and_posix_shell_resolution() {
             "resolve_posix_shell returned WSL bash stub: {}",
             sh.display()
         );
+        #[cfg(windows)]
+        {
+            let resolved = git_util::resolve_cmd_bin("sh");
+            assert_eq!(resolved, sh);
+            assert!(!git_util::is_wsl_bash_path(&resolved));
+        }
     } else {
         #[cfg(unix)]
         panic!("expected resolve_posix_shell to find /bin/sh on Unix");

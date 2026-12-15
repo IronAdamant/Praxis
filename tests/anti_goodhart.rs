@@ -290,7 +290,16 @@ fn try_symlink_dir(src: &Path, dst: &Path) -> bool {
 
 #[cfg(windows)]
 fn try_symlink_dir(src: &Path, dst: &Path) -> bool {
-    std::os::windows::fs::symlink_dir(src, dst).is_ok()
+    if std::os::windows::fs::symlink_dir(src, dst).is_ok() {
+        return true;
+    }
+    Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(dst)
+        .arg(src)
+        .output()
+        .is_ok_and(|o| o.status.success())
+        && fs::symlink_metadata(dst).is_ok()
 }
 
 // ===========================================================================
@@ -2050,6 +2059,8 @@ fn round3a_standalone_clean_path_full_cli_workflow() {
             .current_dir(&repo)
             .env("PATH", &min_path)
             .env("PRAXIS_HOME", &home)
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
             .env_remove("PRAXIS_DIR")
             .env_remove("MEM_HARNESS")
             .env_remove("MEM_HARNESS_DATA_DIR")

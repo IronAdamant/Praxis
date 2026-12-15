@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::constitution as con;
 use crate::git_util::ensure_git_exclude;
 use crate::oslock::{atomic_rename, fsync_file, FileLock};
-use crate::path_norm::check_no_symlink_components;
+use crate::path_norm::{check_no_symlink_components, is_symlink_or_reparse};
 use crate::schema::{
     ErrorCode::{self, BodyTooLarge, CorruptWal, FrameTooLarge, IoError, SymlinkEscape},
     PraxisError, StoreState, WalRecord, MAX_LESSON_BODY_BYTES, MAX_WAL_FRAME_BYTES, SCHEMA_VERSION,
@@ -125,7 +125,7 @@ fn check_dir(dir: &Path, repo: Option<&Path>) -> Res<bool> {
         }
     }
     match fs::symlink_metadata(dir) {
-        Ok(m) if m.file_type().is_symlink() => Err(pe(SymlinkEscape, "symlink dir", dir)),
+        Ok(m) if is_symlink_or_reparse(&m) => Err(pe(SymlinkEscape, "symlink dir", dir)),
         Ok(m) if m.is_dir() => Ok(true),
         Ok(_) => Err(pe(IoError, "store path not dir", dir)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -138,7 +138,7 @@ fn check_kids(dir: &Path) -> Res<()> {
         let p = dir.join(n);
         check_no_symlink_components(dir, Path::new(n))?;
         match fs::symlink_metadata(&p) {
-            Ok(m) if m.file_type().is_symlink() => return Err(pe(SymlinkEscape, "symlink", &p)),
+            Ok(m) if is_symlink_or_reparse(&m) => return Err(pe(SymlinkEscape, "symlink", &p)),
             Ok(m) if !m.is_file() => {
                 let c = [CorruptWal, SymlinkEscape][usize::from(n == LOCK)];
                 return Err(pe(c, format!("{n} not regular file"), &p));

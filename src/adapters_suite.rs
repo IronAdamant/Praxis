@@ -112,10 +112,11 @@ fn probe_bin(t: &str) -> &str {
 }
 
 fn missing_status(tool: &str) -> Out {
-    match std::env::var_os("PATH").map(|_| probe_binary(probe_bin(tool))) {
-        Some(ToolLedgerState::Pass) => (NotRun, "installed; no store".into()),
-        Some(ToolLedgerState::NotInstalled) => (NotInstalled, "not on PATH; no store".into()),
-        _ => (UnsupportedEnv, "probe unsupported".into()),
+    let has = |b| probe_binary(b) == ToolLedgerState::Pass;
+    match std::env::var_os("PATH") {
+        Some(_) if has(tool) || has(probe_bin(tool)) => (NotRun, "installed; no store".into()),
+        Some(_) => (NotInstalled, "not on PATH; no store".into()),
+        None => (UnsupportedEnv, "probe unsupported".into()),
     }
 }
 

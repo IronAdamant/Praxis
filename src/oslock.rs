@@ -193,14 +193,14 @@ fn rename_backoff(attempt: usize) -> Duration {
 }
 
 fn refuse_symlink(path: &Path) -> Result<(), PraxisError> {
-    if matches!(fs::symlink_metadata(path), Ok(m) if m.file_type().is_symlink()) {
+    if crate::path_norm::is_symlink_path(path) {
         return Err(sym_err(path, "refusing to operate on symlink path"));
     }
     Ok(())
 }
 
 fn check_regular_meta(path: &Path, m: &fs::Metadata) -> Result<(), PraxisError> {
-    if m.file_type().is_symlink() {
+    if crate::path_norm::is_symlink_or_reparse(m) {
         return Err(sym_err(path, "lock file is a symlink"));
     }
     if !m.is_file() {
@@ -223,6 +223,12 @@ fn verify_open_regular(path: &Path, file: &File) -> Result<(), PraxisError> {
             if lm.file_type().is_symlink() || lm.dev() != fm.dev() || lm.ino() != fm.ino() {
                 return Err(sym_err(path, "lock path changed or became symlink"));
             }
+        }
+    }
+    #[cfg(windows)]
+    if let Ok(lm) = fs::symlink_metadata(path) {
+        if crate::path_norm::is_symlink_or_reparse(&lm) || !lm.is_file() {
+            return Err(sym_err(path, "lock path changed or became symlink"));
         }
     }
     Ok(())

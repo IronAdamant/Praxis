@@ -68,7 +68,7 @@ fn jstrs(vs: Vec<String>) -> JsonValue {
     Array(vs.into_iter().map(Str).collect())
 }
 fn is_sym(p: &Path) -> bool {
-    matches!(fs::symlink_metadata(p), Ok(m) if m.file_type().is_symlink())
+    crate::path_norm::is_symlink_path(p)
 }
 
 fn check_symlinks(
