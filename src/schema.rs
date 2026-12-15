@@ -16,88 +16,11 @@ pub const SCHEMA_VERSION: u32 = 1;
 pub const MAX_WAL_FRAME_BYTES: usize = 1024 * 1024;
 pub const MAX_LESSON_BODY_BYTES: usize = 1200;
 
-trait JVal: Sized {
-    fn to_jv(&self) -> JsonValue;
-    fn from_jv(v: &JsonValue, ctx: &str) -> Result<Self, PraxisError>;
-}
-
-macro_rules! jval_impls {
-    ($([$($g:ident),*] $ty:ty => |$s:ident| $to:expr, |$v:ident, $c:ident| $from:expr;)+) => {
-        $(impl<$($g: JVal),*> JVal for $ty {
-            fn to_jv(&self) -> JsonValue { let $s = self; $to }
-            fn from_jv($v: &JsonValue, $c: &str) -> Result<Self, PraxisError> { $from }
-        })+
-    };
-}
-
-jval_impls! {
-    [] bool => |s| JsonValue::Bool(*s), |v, c| v.as_bool().ok_or_else(|| PraxisError::parse(format!("expected bool for {c}")));
-    [] u32 => |s| JsonValue::Int(i64::from(*s)), |v, c| v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| PraxisError::parse(format!("expected u32 for {c}")));
-    [] i32 => |s| JsonValue::Int(i64::from(*s)), |v, c| v.as_i64().and_then(|n| i32::try_from(n).ok()).ok_or_else(|| PraxisError::parse(format!("expected i32 for {c}")));
-    [] u64 => |s| JsonValue::Int(i64::try_from(*s).unwrap_or(i64::MAX)), |v, c| v.as_u64().ok_or_else(|| PraxisError::parse(format!("expected u64 for {c}")));
-    [] f64 => |s| if s.is_finite() { JsonValue::Float(*s) } else { JsonValue::Null }, |v, c| match v.as_f64() { Some(f) if f.is_finite() => Ok(f), _ => Err(PraxisError::parse(format!("expected finite f64 for {c}"))) };
-    [] String => |s| JsonValue::Str(s.clone()), |v, c| v.as_str().map(ToOwned::to_owned).ok_or_else(|| PraxisError::parse(format!("expected string for {c}")));
-    [] JsonValue => |s| s.clone(), |v, _c| Ok(v.clone());
-    [T] Option<T> => |s| s.as_ref().map_or(JsonValue::Null, JVal::to_jv), |v, c| if matches!(v, JsonValue::Null) { Ok(None) } else { T::from_jv(v, c).map(Some) };
-    [T] Vec<T> => |s| JsonValue::Array(s.iter().map(JVal::to_jv).collect()), |v, c| v.as_array().ok_or_else(|| PraxisError::parse(format!("expected array for {c}")))?.iter().enumerate().map(|(i, x)| T::from_jv(x, &format!("{c}[{i}]"))).collect();
-    [T] BTreeMap<String, T> => |s| JsonValue::Object(s.iter().map(|(k, v)| (k.clone(), v.to_jv())).collect()), |v, c| v.as_object().ok_or_else(|| PraxisError::parse(format!("expected object for {c}")))?.iter().map(|(k, val)| Ok((k.clone(), T::from_jv(val, &format!("{c}.{k}"))?))).collect();
-}
-
-macro_rules! str_enums {
-    ($($mode:ident $(#[$meta:meta])* pub enum $name:ident { $($(#[$vm:meta])* $var:ident => $str:literal),+ $(,)? })+) => {
-        $($(#[$meta])* #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub enum $name { $($(#[$vm])* $var),+ }
-        impl $name {
-            pub const ALL: &'static [Self] = &[$(Self::$var),+];
-            pub fn as_str(self) -> &'static str { match self { $(Self::$var => $str),+ } }
-            pub fn parse(s: &str) -> Result<Self, PraxisError> {
-                match str_enums!(@n $mode, s).as_ref() { $($str => Ok(Self::$var),)+ _ => Err(PraxisError::parse(format!("invalid {}: '{s}'", stringify!($name)))) }
-            }
-            pub fn to_json(self) -> JsonValue { JsonValue::Str(self.as_str().into()) }
-            pub fn from_json(v: &JsonValue) -> Result<Self, PraxisError> {
-                v.as_str().ok_or_else(|| PraxisError::parse(concat!("expected string for ", stringify!($name)))).and_then(Self::parse)
-            }
-        }
-        impl fmt::Display for $name { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(self.as_str()) } }
-        impl JVal for $name {
-            fn to_jv(&self) -> JsonValue { self.to_json() }
-            fn from_jv(v: &JsonValue, _c: &str) -> Result<Self, PraxisError> { Self::from_json(v) }
-        })+
-    };
-    (@n exact, $s:ident) => { $s };
-    (@n upper, $s:ident) => { $s.to_ascii_uppercase() };
-}
-
-macro_rules! json_structs {
-    ($(pub struct $name:ident { $($req:ident $field:ident $(@ $key:literal)? : $ty:ty $(= $def:expr)?),* $(,)? })+) => {
-        $(#[derive(Debug, Clone, PartialEq)]
-        pub struct $name { $(pub $field: $ty,)* pub extra: BTreeMap<String, JsonValue> }
-        impl Default for $name { fn default() -> Self { Self { $($field: json_structs!(@d $($def)?),)* extra: BTreeMap::new() } } }
-        impl $name {
-            pub fn to_json(&self) -> JsonValue {
-                let mut entries: Vec<(String, JsonValue)> = vec![$((json_structs!(@k $field $($key)?).into(), JVal::to_jv(&self.$field))),*];
-                for (k, v) in &self.extra { if !entries.iter().any(|(ek, _)| ek == k) { entries.push((k.clone(), v.clone())); } }
-                JsonValue::Object(entries)
-            }
-            pub fn from_json(val: &JsonValue) -> Result<Self, PraxisError> {
-                let entries = val.as_object().ok_or_else(|| PraxisError::parse(concat!("expected object for ", stringify!($name))))?;
-                $(let mut $field: Option<$ty> = None;)* let mut extra = BTreeMap::new();
-                for (k, v) in entries { match k.as_str() {
-                    $(json_structs!(@k $field $($key)?) => $field = Some(<$ty as JVal>::from_jv(v, concat!(stringify!($name), ".", json_structs!(@k $field $($key)?)))?),)*
-                    _ => { eprintln!("praxis: warning: unknown key '{k}' in {} preserved verbatim", stringify!($name)); extra.insert(k.clone(), v.clone()); }
-                }}
-                Ok(Self { $($field: json_structs!(@u $req, $field, $name, json_structs!(@k $field $($key)?), json_structs!(@d $($def)?)),)* extra })
-            }
-        }
-        impl JVal for $name {
-            fn to_jv(&self) -> JsonValue { self.to_json() }
-            fn from_jv(v: &JsonValue, _c: &str) -> Result<Self, PraxisError> { Self::from_json(v) }
-        })+
-    };
-    (@k $f:ident) => { stringify!($f) }; (@k $f:ident $k:literal) => { $k };
-    (@d) => { Default::default() }; (@d $d:expr) => { $d };
-    (@u req, $f:ident, $n:ident, $k:expr, $d:expr) => { $f.ok_or_else(|| PraxisError::parse(concat!("missing required key '", $k, "' in ", stringify!($n))))? };
-    (@u opt, $f:ident, $n:ident, $k:expr, $d:expr) => { match $f { Some(v) => v, None => $d } };
-}
+#[macro_use]
+#[path = "schema_macros.rs"]
+#[forbid(unsafe_code)]
+mod macros;
+use macros::JVal;
 
 str_enums! {
     exact pub enum ErrorCode {

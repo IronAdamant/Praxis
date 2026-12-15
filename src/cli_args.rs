@@ -159,8 +159,16 @@ fn allowed_flags(cmd: Command) -> &'static str {
     match cmd {
         Command::Init => "--global",
         Command::Ready | Command::Stats | Command::Doctor | Command::Version | Command::Help => "",
-        Command::Select => "--files --role --risk-tier --model-id --provider --host --task --error-keys --budget-bytes --include-canary",
-        Command::Ingest => "--episode-file --from-siblings --from-log --attestation --terminated-abnormally --episode-token --injected-lessons --injected-oracles --agent-id --role --model-id --provider --host --files --canary-arm --risk-tier --shadow",
+        Command::Select => concat!(
+            "--files --role --risk-tier --model-id --provider ",
+            "--host --task --error-keys --budget-bytes --include-canary"
+        ),
+        Command::Ingest => concat!(
+            "--episode-file --from-siblings --from-log --attestation ",
+            "--terminated-abnormally --episode-token --injected-lessons ",
+            "--injected-oracles --agent-id --role --model-id --provider ",
+            "--host --files --canary-arm --risk-tier --shadow"
+        ),
         Command::Distill => "--dry-run --submit-file",
         Command::Evaluate => "--dry-run --cohort-size --rationale --cohort-rationale",
         Command::TestPlan => "--base --files",
@@ -401,8 +409,13 @@ pub fn fmt_human(cmd: Command, v: &JsonValue) -> String {
             format!("ep={e} lsn={l} orc={o} tomb={t} saved={sv}\nhash: {sh}")
         }
         Command::Run => {
-            let (so, se, ec, id) = (s("stdout"), s("stderr"), n("exit_code"), s("episode_id"));
-            format!("{so}{se}[praxis] exit={ec} ep={id}")
+            let (ec, id) = (n("exit_code"), s("episode_id"));
+            if v.get("streamed").and_then(JsonValue::as_bool) == Some(true) {
+                format!("[praxis] exit={ec} ep={id}")
+            } else {
+                let (so, se) = (s("stdout"), s("stderr"));
+                format!("{so}{se}[praxis] exit={ec} ep={id}")
+            }
         }
         _ => v.to_json_pretty(),
     }

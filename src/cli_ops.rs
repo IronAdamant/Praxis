@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command as ProcCommand;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -19,7 +18,7 @@ use praxis::path_norm::{check_no_symlink_components, normalize_posix_rel};
 use praxis::schema::*;
 use praxis::store::{self, MergedStoreView, DEFAULT_LOCK_WAIT};
 use praxis::velum::crypto::{sha256_hex, uuid_v7};
-use praxis::velum::json::JsonValue::{self, Array, Bool, Int, Null, Str};
+use praxis::velum::json::JsonValue::{self, Array, Bool, Null, Str};
 
 use crate::cli_args::Opts;
 
@@ -150,7 +149,7 @@ fn parse_inj(raw: &str, map: &BTreeMap<String, Lesson>) -> InjectedLessonRef {
     r
 }
 
-fn mk_sig(fc: FailureClass, files: &[String], key: &str) -> FailureSignature {
+pub(crate) fn mk_sig(fc: FailureClass, files: &[String], key: &str) -> FailureSignature {
     let glob = files.first().cloned().unwrap_or_else(|| "*".into());
     let h = sha256_hex(format!("{}|{key}|{glob}", fc.as_str()).as_bytes());
     let mut s = FailureSignature {
@@ -161,7 +160,7 @@ fn mk_sig(fc: FailureClass, files: &[String], key: &str) -> FailureSignature {
     s
 }
 
-fn fill_ep(ctx: &EnvCtx, ep: &mut Episode, seq: u64) {
+pub(crate) fn fill_ep(ctx: &EnvCtx, ep: &mut Episode, seq: u64) {
     let r = &ctx.root;
     ep.id
         .is_empty()
@@ -179,7 +178,7 @@ fn fill_ep(ctx: &EnvCtx, ep: &mut Episode, seq: u64) {
     }
 }
 
-fn apply_log_ext(
+pub(crate) fn apply_log_ext(
     ctx: &EnvCtx,
     ep: &mut Episode,
     raw: &str,
@@ -206,7 +205,7 @@ fn apply_log_ext(
     ex.summary.runner
 }
 
-fn persist_ep(
+pub(crate) fn persist_ep(
     ctx: &EnvCtx,
     c: &Constitution,
     ep: &Episode,
@@ -256,7 +255,13 @@ pub fn cmd_init(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     .map_or(Null, Str);
     let sc = Str(["project", "global"][usize::from(o.global)].into());
     let (sd, sv) = (Str(dir.display().to_string()), Bool(lc.signature_verified));
-    let j = jobj! { "ok": Bool(true), "scope": sc, "store_dir": sd, "constitution_stamp": st, "signature_verified": sv };
+    let j = jobj! {
+        "ok": Bool(true),
+        "scope": sc,
+        "store_dir": sd,
+        "constitution_stamp": st,
+        "signature_verified": sv
+    };
     Ok((0, j))
 }
 
@@ -267,7 +272,16 @@ pub fn cmd_ingest(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
         Some(p) => Episode::from_json(&JsonValue::parse(&read_text(p)?)?)?,
         None => Episode::default(),
     };
-    set_opt!(ep.id => o.episode_token.clone(), ep.host => o.host.clone(), ep.agent_id => o.agent_id.clone(), ep.role => o.role.clone(), ep.model_id => o.model_id.clone(), ep.provider => o.provider.clone(), ep.canary_arm => o.canary_arm, ep.risk_tier => o.risk_tier);
+    set_opt!(
+        ep.id => o.episode_token.clone(),
+        ep.host => o.host.clone(),
+        ep.agent_id => o.agent_id.clone(),
+        ep.role => o.role.clone(),
+        ep.model_id => o.model_id.clone(),
+        ep.provider => o.provider.clone(),
+        ep.canary_arm => o.canary_arm,
+        ep.risk_tier => o.risk_tier
+    );
     fill_ep(ctx, &mut ep, m.local.next_seq);
     if !o.files.is_empty() {
         ep.touched_files = o.files.iter().map(|f| normalize_posix_rel(f)).collect();
@@ -313,7 +327,13 @@ pub fn cmd_ingest(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     }
     let (hit, rj) = persist_ep(ctx, &lc.constitution, &ep, o.shadow)?;
     let (code, ej) = (i32::from(hit && !o.shadow), ep.to_json());
-    let j = jobj! { "ok": Bool(code == 0), "episode": ej, "shadow": Bool(o.shadow), "reverts_triggered": Bool(hit), "revert_report": rj };
+    let j = jobj! {
+        "ok": Bool(code == 0),
+        "episode": ej,
+        "shadow": Bool(o.shadow),
+        "reverts_triggered": Bool(hit),
+        "revert_report": rj
+    };
     Ok((code, j))
 }
 
@@ -365,83 +385,6 @@ pub fn cmd_evaluate(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
         ctx.append(&rep.records)?;
     }
     Ok((0, tag_dry(rep.to_json(), o.dry_run, pers)))
-}
-
-fn run_out(cmd: &[String], cwd: &Path) -> (i32, bool, String, String) {
-    let out = ProcCommand::new(git_util::resolve_cmd_bin(&cmd[0]))
-        .args(&cmd[1..])
-        .current_dir(cwd)
-        .output();
-    match out {
-        Ok(r) => {
-            let so = String::from_utf8_lossy(&r.stdout).into_owned();
-            let se = String::from_utf8_lossy(&r.stderr).into_owned();
-            if let Some(c) = r.status.code() {
-                return (c, false, so, se);
-            }
-            #[cfg(unix)]
-            let c = {
-                use std::os::unix::process::ExitStatusExt;
-                r.status.signal().map_or(1, |s| 128 + s)
-            };
-            #[cfg(not(unix))]
-            let c = 1;
-            (c, true, so, se)
-        }
-        Err(e) => {
-            let c = match e.kind() {
-                io::ErrorKind::NotFound => 127,
-                io::ErrorKind::PermissionDenied => 126,
-                _ => 1,
-            };
-            (c, true, String::new(), e.to_string())
-        }
-    }
-}
-
-pub fn cmd_run(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
-    let (lc, st0) = (ctx.const_ro()?, ctx.local_ro()?);
-    let files: Vec<String> = if o.files.is_empty() {
-        ctx.git_root
-            .as_deref()
-            .map_or_else(Vec::new, |r| git_util::touched_files_since(r, "HEAD"))
-    } else {
-        o.files.iter().map(|f| normalize_posix_rel(f)).collect()
-    };
-    let (code, abn, so, se) = run_out(&o.cmd, &ctx.cwd);
-    let mut ep = Episode {
-        touched_files: files,
-        ..Default::default()
-    };
-    fill_ep(ctx, &mut ep, st0.next_seq);
-    set_opt!(ep.host => o.host.clone(), ep.agent_id => o.agent_id.clone(), ep.role => o.role.clone(), ep.provider => o.provider.clone(), ep.model_id => o.model_id.clone());
-    let runner = apply_log_ext(ctx, &mut ep, &format!("{so}\n{se}"), true, false);
-    if abn {
-        (ep.signals.gen1_pass, ep.signals.halt_escalate) = (false, true);
-        let hf = FailureClass::HarnessOrFixtureDefect;
-        ep.failure_signatures
-            .push(mk_sig(hf, &ep.touched_files, "terminated_abnormally"));
-    } else if code != 0 {
-        ep.signals.gen1_pass = false;
-        if ep.failure_signatures.is_empty() {
-            let dr = FailureClass::DeterministicRegression;
-            ep.failure_signatures.push(mk_sig(
-                dr,
-                &ep.touched_files,
-                &format!("command_exit_{code}"),
-            ));
-        }
-    } else if runner == ext::TestRunner::Unknown && ep.signals.suppressions_added == 0 {
-        ep.signals.gen1_pass = true;
-    }
-    let (hit, _) = persist_ep(ctx, &lc.constitution, &ep, false)?;
-    let (cj, sj) = (
-        Array(o.cmd.iter().cloned().map(Str).collect()),
-        ep.signals.to_json(),
-    );
-    let (o1, e1) = (Str(trunc(&so, 8192)), Str(trunc(&se, 8192)));
-    let j = jobj! { "ok": Bool(code == 0), "command": cj, "exit_code": Int(i64::from(code)), "terminated_abnormally": Bool(abn), "episode_id": Str(ep.id), "signals": sj, "reverts_triggered": Bool(hit), "stdout": o1, "stderr": e1 };
-    Ok((code, j))
 }
 
 pub fn cmd_constitution_edit(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
@@ -500,6 +443,12 @@ pub fn cmd_constitution_edit(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     con::load_effective_readonly(gd, (!o.global).then_some(tgt.as_path()))?;
     let sc = Str(["project", "global"][usize::from(o.global)].into());
     let sd = Str(tgt.display().to_string());
-    let j = jobj! { "ok": Bool(true), "scope": sc, "store_dir": sd, "stamp": Str(stamp), "signature_verified": Bool(true) };
+    let j = jobj! {
+        "ok": Bool(true),
+        "scope": sc,
+        "store_dir": sd,
+        "stamp": Str(stamp),
+        "signature_verified": Bool(true)
+    };
     Ok((0, j))
 }

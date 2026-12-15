@@ -9,63 +9,13 @@ use crate::velum::json::JsonValue;
 use crate::velum::os_tools::{probe_binary, ToolLedgerState};
 use ToolStatus::{Fail, NotInstalled, NotRun, Pass, UnsupportedEnv};
 
-const SUITE_SPEC: &str = "probatio|PROBATIO_DIR|.probatio|;chisel|CHISEL_STORAGE_DIR|.chisel|;trammel|TRAMMEL_DB_PATH|.trammel|;adsertio|ADSERTIO_DIR|.adsertio|verdict.json report.json findings.json store.json;libellus|LIBELLUS_DIR|.libellus|capsules.json dead_ends.json ledger.json spend.json store.json;atlas|ATLAS_DIR|.atlas|diff_impact.json impact.json report.json store.json;wikifier|WIKIFIER_STORAGE_DIR|.wikifier|report.json modularity.json alerts.json store.json;stele-context|STELE_CONTEXT_STORAGE_DIR|.stele-context|trails.json search_trails.json report.json store.json;coordinationhub|COORDINATIONHUB_STORAGE_DIR|.coordinationhub|report.json defects.json wave.json store.json;relatum|SWARMNOTES_DIR|.swarmnotes|;mnema|MNEMA_HOME|.mnema|";
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct FailureCapsuleData {
-    pub causal_fact: String,
-    pub forbidden_dead_end: String,
-    pub guardrail: String,
-    pub error_key: String,
-    pub file_glob: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ProbatioReceipt {
-    pub git_tree: Option<String>,
-    pub killed: u32,
-    pub survived: u32,
-    pub total: u32,
-    pub complete: bool,
-    pub survivor_locations: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ChiselReceipt {
-    pub risk_tier: Option<RiskTier>,
-    pub suppressions: u32,
-    pub mapped_tests: BTreeMap<String, Vec<String>>,
-    pub failure_classes: Vec<FailureClass>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct SuiteSignalPatch {
-    pub causal_fix_verified: Option<bool>,
-    pub mutation_killed: Option<u32>,
-    pub mutation_survived: Option<u32>,
-    pub mutation_kill_rate: Option<f64>,
-    pub tests_cannot_fail: Option<bool>,
-    pub suppressions_added: Option<u32>,
-    pub critic_confirmed_p0: Option<u32>,
-    pub critic_confirmed_p1: Option<u32>,
-    pub critic_confirmed_p2: Option<u32>,
-    pub critic_precision: Option<f64>,
-    pub god_node_growth: Option<bool>,
-    pub modularity_violations: Option<u32>,
-    pub seam_defects: Option<u32>,
-    pub tokens_in: Option<u64>,
-    pub tokens_out: Option<u64>,
-    pub prefill_to_decode: Option<f64>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct SuiteSnapshot {
-    pub signals_patch: SuiteSignalPatch,
-    pub failure_capsules: Vec<FailureCapsuleData>,
-    pub probatio: Option<ProbatioReceipt>,
-    pub chisel: Option<ChiselReceipt>,
-    pub tool_ledger: Vec<ToolLedgerRecord>,
-}
+#[path = "adapters_suite_types.rs"]
+#[forbid(unsafe_code)]
+mod types;
+use types::SUITE_SPECS;
+pub use types::{
+    ChiselReceipt, FailureCapsuleData, ProbatioReceipt, SuiteSignalPatch, SuiteSnapshot,
+};
 
 type Out = (ToolStatus, String);
 type AdRes = Result<Out, Out>;
@@ -312,7 +262,8 @@ fn read_chisel(dir: &Path, snap: &mut SuiteSnapshot) -> AdRes {
     };
     if let Some((sp, doc)) = first_json(dir, "store")? {
         chk!(js(&doc, "magic") == Some("chisel-store") => (Fail, format!("{}: magic", sp.display())));
-        chk!(doc.get("version").and_then(JsonValue::as_i64) == Some(1) => (UnsupportedEnv, format!("{}: ver", sp.display())));
+        let ver_ok = doc.get("version").and_then(JsonValue::as_i64) == Some(1);
+        chk!(ver_ok => (UnsupportedEnv, format!("{}: ver", sp.display())));
         if let Some(e) = doc.get("test_edges") {
             expand_edges(e, &mut r.mapped_tests)?;
         }
@@ -430,25 +381,26 @@ pub fn collect_suite_snapshot_with_env<F: Fn(&str) -> Option<PathBuf>>(
     env_var: F,
 ) -> SuiteSnapshot {
     let mut s = SuiteSnapshot::default();
-    for spec in SUITE_SPEC.split(';') {
-        let p: Vec<_> = spec.split('|').collect();
-        let ov = env_var(p[1]);
+    for &(tool, env_key, rel_dir, candidates) in SUITE_SPECS {
+        let ov = env_var(env_key);
         let l = ov.is_none();
-        let dir = ov.unwrap_or_else(|| repo_root.join(p[2]));
+        let dir = ov.unwrap_or_else(|| repo_root.join(rel_dir));
         let e = l && fs::symlink_metadata(&dir).is_ok() && canon_under(repo_root, &dir).is_err();
-        let res = match p[0] {
+        let res = match tool {
             _ if e => Err((Fail, format!("{}: symlink escape", dir.display()))),
             "trammel" => read_trammel(&dir, &mut s),
-            _ if !dir.is_dir() => Ok(missing_status(p[0])),
+            _ if !dir.is_dir() => Ok(missing_status(tool)),
             "probatio" => read_probatio(&dir, head_tree, &mut s),
             "chisel" => read_chisel(&dir, &mut s),
-            _ if p[3].is_empty() && fs::read_dir(&dir).is_ok_and(|mut i| i.next().is_some()) => {
+            _ if candidates.is_empty()
+                && fs::read_dir(&dir).is_ok_and(|mut i| i.next().is_some()) =>
+            {
                 Ok((Pass, dir.display().to_string()))
             }
-            _ if p[3].is_empty() => Ok((NotRun, format!("{} (empty)", dir.display()))),
-            _ => first_json(&dir, p[3]).and_then(|o| match o {
+            _ if candidates.is_empty() => Ok((NotRun, format!("{} (empty)", dir.display()))),
+            _ => first_json(&dir, candidates).and_then(|o| match o {
                 Some((ev, doc)) => {
-                    apply_other(p[0], &doc, &mut s);
+                    apply_other(tool, &doc, &mut s);
                     Ok((Pass, ev.display().to_string()))
                 }
                 None => Err((NotRun, format!("{} (no receipts)", dir.display()))),
@@ -456,7 +408,7 @@ pub fn collect_suite_snapshot_with_env<F: Fn(&str) -> Option<PathBuf>>(
         };
         let (status, evidence) = res.unwrap_or_else(|e| e);
         let mut rec = ToolLedgerRecord::default();
-        (rec.tool, rec.status, rec.evidence) = (p[0].into(), status, evidence);
+        (rec.tool, rec.status, rec.evidence) = (tool.into(), status, evidence);
         s.tool_ledger.push(rec);
     }
     s
@@ -480,55 +432,20 @@ pub fn apply_suite_patch(sig: &mut EpisodeSignals, p: &SuiteSignalPatch) {
             $(sig.$d |= p.$d.unwrap_or(false);)+
         };
     }
-    pm!(causal_fix_verified mutation_killed mutation_survived critic_confirmed_p0 critic_confirmed_p1 critic_confirmed_p2 tokens_in tokens_out; mutation_kill_rate critic_precision prefill_to_decode; suppressions_added modularity_violations seam_defects; tests_cannot_fail god_node_growth);
+    pm!(
+        causal_fix_verified mutation_killed mutation_survived
+        critic_confirmed_p0 critic_confirmed_p1 critic_confirmed_p2
+        tokens_in tokens_out;
+        mutation_kill_rate critic_precision prefill_to_decode;
+        suppressions_added modularity_violations seam_defects;
+        tests_cannot_fail god_node_growth
+    );
     if sig.prefill_to_decode.is_none() && sig.tokens_in > 0 && sig.tokens_out > 0 {
         sig.prefill_to_decode = Some(sig.tokens_in as f64 / sig.tokens_out as f64);
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::velum::crypto::random_hex;
-
-    macro_rules! t {
-        (eq $a:expr => $b:expr) => { assert_eq!($a, $b); };
-        (st $s:expr, $n:expr) => { $s.tool_ledger.iter().find(|r| r.tool == $n).unwrap().status };
-        (sig $n:expr) => { EpisodeSignals { suppressions_added: $n, ..Default::default() } };
-        (wf $d:expr; $($r:expr => $b:expr;)+) => { $(let p = $d.join($r); fs::create_dir_all(p.parent().unwrap()).unwrap(); fs::write(p, $b).unwrap();)+ };
-    }
-
-    #[test]
-    fn readonly_non_creation_all_siblings_and_honest_states() {
-        let base = std::env::temp_dir().join(format!("praxis_s_{}", random_hex(8)));
-        let (dir, ext) = (base.join("repo"), base.join("ext"));
-        fs::create_dir_all(&dir).unwrap();
-        let empty = collect_suite_snapshot_with_env(&dir, None, |_| None);
-        t!(eq (fs::read_dir(&dir).unwrap().count(), empty.tool_ledger.len(), empty.tool_ledger.iter().all(|r| r.status != Pass)) => (0, 11, true));
-        let tree = "0123456789abcdef0123456789abcdef01234567";
-        t!(wf dir; ".probatio/run/run.json" => format!(r#"{{"git_tree":"{tree}","total":2}}"#); ".probatio/run/results/m1.json" => r#"{"outcome":"killed"}"#; ".probatio/run/results/m2.json" => r#"{"outcome":"survived","file":"src/a.rs","line":9}"#; ".chisel/store" => r##"{"magic":"chisel-store","version":1,"risk_tier":"R2","suppressions":["#[ignore]"],"failure_classes":["mutation_survivor"],"test_edges":{"table":1,"cols":["code_id","test_id"],"dict":[true,true],"strings":["src/a.rs:f","tests/a.rs::t1"],"rows":[[0,1]]}}"##; ".chisel/shards/sub/store" => r#"{"magic":"chisel-store","version":1,"test_edges":[{"code_id":"src/b.rs","test_id":"tests/b.rs::t2"}]}"#; ".trammel/store" => r#"{"schema_version":1}"#; ".trammel/journal" => r#"{"schema_version":1,"causal_fix_verified":true,"failure_capsules":[{"causal_fact":"lock","forbidden_dead_end":"skip","guardrail":"retry","error_key":"e1","file_glob":"src/*.rs"}]}"#; ".adsertio/findings.json" => r#"{"findings":[{"severity":"P1","status":"verified"},{"severity":"P2","status":"refuted"}]}"#; ".libellus/ledger.json" => r#"{"tokens_in":2000,"tokens_out":200}"#; ".atlas/diff_impact.json" => r#"{"god_node_growth":true}"#; ".wikifier/report.json" => r#"{"modularity_violations":2}"#; ".coordinationhub/report.json" => r#"{"seam_defects":1}"#; ".stele-context/trails.json" => r#"{"trails":[{"status":"dead_end","causal_fact":"wrong sym","error_key":"sym","file_glob":"src/*"}]}"#;);
-        let snap = collect_suite_snapshot_with_env(&dir, Some(tree), |_| None);
-        let pr = snap.probatio.as_ref().unwrap();
-        let ch = snap.chisel.as_ref().unwrap();
-        t!(eq (pr.killed, pr.survived, pr.total, pr.complete, t!(st snap, "probatio"), pr.survivor_locations.as_slice(), ch.risk_tier, ch.suppressions, ch.mapped_tests.len(), snap.failure_capsules.len()) => (1, 1, 2, true, Fail, &["src/a.rs:9".to_string()][..], Some(RiskTier::R2), 1, 2, 2));
-        let mut sig = t!(sig 2);
-        apply_suite_patch(&mut sig, &snap.signals_patch);
-        t!(eq (sig.causal_fix_verified, sig.god_node_growth, sig.suppressions_added, sig.critic_confirmed_p1, sig.critic_precision, sig.mutation_kill_rate, sig.modularity_violations, sig.seam_defects, sig.prefill_to_decode) => (true, true, 2, 1, Some(0.5), Some(0.5), 2, 1, Some(10.0)));
-        t!(wf ext; "store" => b"SQLite format 3\0legacy"; "legacy.db" => b"SQLite format 3\0old"; "findings.json" => r#"{"critic_confirmed_p0":9}"#;);
-        let (db, f40) = (ext.join("legacy.db"), "f".repeat(40));
-        let m = BTreeMap::from([("CHISEL_STORAGE_DIR", &ext), ("TRAMMEL_DB_PATH", &db)]);
-        let s2 = collect_suite_snapshot_with_env(&dir, Some(&f40), |k| m.get(k).cloned().cloned());
-        t!(eq (t!(st s2, "chisel"), t!(st s2, "trammel"), t!(st s2, "probatio"), s2.signals_patch.mutation_killed) => (UnsupportedEnv, UnsupportedEnv, NotRun, None));
-        let _ = fs::remove_file(dir.join(".probatio/run/run.json"));
-        #[cfg(unix)]
-        {
-            let _ = fs::remove_dir_all(dir.join(".adsertio"));
-            std::os::unix::fs::symlink(&ext, dir.join(".adsertio")).unwrap();
-        }
-        let s3 = collect_suite_snapshot_with_env(&dir, Some(tree), |_| None);
-        t!(eq (t!(st s3, "probatio"), s3.signals_patch.mutation_killed, probe_bin("stele-context"), probe_bin("coordinationhub")) => (NotRun, None, "stele", "hub"));
-        #[cfg(unix)]
-        t!(eq (t!(st s3, "adsertio"), s3.signals_patch.critic_confirmed_p0) => (Fail, None));
-        let _ = fs::remove_dir_all(&base);
-    }
-}
+#[path = "adapters_suite_tests.rs"]
+#[forbid(unsafe_code)]
+mod tests;

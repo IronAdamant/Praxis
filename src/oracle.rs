@@ -20,14 +20,10 @@ use crate::schema::{ErrorCode, OracleKind, OraclePack, OracleState, PraxisError,
 use crate::velum::json::JsonValue;
 use crate::velum::toml::{self, TomlValue};
 
-const BUILTINS: &[&str] = &[
-    r#"{"id":"orc_readonly_fs_diff_15300001","version":1,"kind":"builtin_invariant","state":"active","scope":"global","os_support":["macos","linux","windows"],"summary":"Verify read-only commands create zero files or directories in an untouched repo (#153).","match":{"languages":["rust","python","typescript","javascript","go"],"path_globs":["src/*cli*.rs","src/*mcp*.rs","src/*store*.rs","src/*select*.rs","src/*doctor*.rs","src/*test_plan*.rs"],"risk_tiers":["R1","R2"]},"spec":{"probe_type":"readonly_fs_diff","commands":[],"assert_zero_new_entries":true,"timeout_ms":15000,"exact_contract_cover":false}}"#,
-    r#"{"id":"orc_cargo_zero_deps_00000002","version":1,"kind":"builtin_invariant","state":"active","scope":"domain:rust","os_support":["macos","linux","windows"],"summary":"Verify Cargo.toml dependency tables are empty and Cargo.lock package count equals workspace crate count.","match":{"languages":["rust"],"path_globs":["Cargo.toml","Cargo.lock","**/Cargo.toml"],"risk_tiers":["R0","R1","R2"]},"spec":{"probe_type":"cargo_zero_deps","manifest":"Cargo.toml","lockfile":"Cargo.lock","exact_contract_cover":true}}"#,
-    r#"{"id":"orc_diff_suppression_scan_00000003","version":1,"kind":"builtin_invariant","state":"active","scope":"global","os_support":["macos","linux","windows"],"summary":"Fail on newly added lint, test, or secret-scanner bypass suppressions in git diff.","match":{"languages":["rust","python","typescript","javascript","go"],"path_globs":["src/**","tests/**","**/*.rs","**/*.py","**/*.ts","**/*.js","**/*.go"],"risk_tiers":["R1","R2"]},"spec":{"probe_type":"diff_suppression_scan","base_ref":"HEAD","exact_contract_cover":false}}"#,
-    r#"{"id":"orc_path_confinement_probe_00000004","version":1,"kind":"contract_vector","state":"active","scope":"global","os_support":["macos","linux","windows"],"summary":"Verify traversal (../), symlink escape, Windows \\\\?\\, ::$DATA, trailing dot/space, reserved devices, and >=259-char path confinement.","match":{"languages":["rust","python","typescript","go"],"path_globs":["src/*path*.rs","src/*store*.rs","src/*fs*.rs","src/*lock*.rs","src/*mcp*.rs","src/*oracle*.rs"],"risk_tiers":["R1","R2"]},"spec":{"probe_type":"path_confinement_probe","check_repo_paths":true,"exact_contract_cover":false}}"#,
-    r#"{"id":"orc_probatio_fault_pack_00000005","version":1,"kind":"probatio_fault_pack","state":"active","scope":"global","os_support":["macos","linux","windows"],"summary":"Generate/export reusable parameterized JSON fault templates for probatio mutate patch --faults.","match":{"languages":["rust","python","typescript","go"],"path_globs":["src/**/*.rs","src/**/*.py","src/**/*.ts","src/**/*.go"],"risk_tiers":["R1","R2"]},"spec":{"probe_type":"probatio_fault_pack","faults":[{"id":"flip_guard_bool","kind":"boolean_negate","description":"Negate branch or validation guard"},{"id":"boundary_shift","kind":"comparison_boundary","description":"Shift >= to > or <= to <"},{"id":"swallow_error","kind":"error_swallow","description":"Replace error return with default Ok"}],"exact_contract_cover":false}}"#,
-    r#"{"id":"orc_chisel_always_run_00000006","version":1,"kind":"chisel_guard","state":"active","scope":"global","os_support":["macos","linux","windows"],"summary":"Generate/export reusable glob-to-guard-test mapping for AGENTS.md / Chisel.","match":{"languages":["rust","python","typescript","go"],"path_globs":["Cargo.toml","Cargo.lock","src/constitution*.rs","src/path_norm*.rs","src/mcp*.rs"],"risk_tiers":["R1","R2"]},"spec":{"probe_type":"chisel_always_run","rules":[{"glob":"Cargo.toml","tests":["tests/zero_deps.rs"]},{"glob":"Cargo.lock","tests":["tests/zero_deps.rs"]},{"glob":"src/constitution*.rs","tests":["tests/constitution_lock.rs"]},{"glob":"src/path_norm*.rs","tests":["tests/windows_paths.rs"]},{"glob":"src/mcp*.rs","tests":["tests/tool_budget.rs"]}],"exact_contract_cover":false}}"#,
-];
+#[path = "oracle_builtins.rs"]
+#[forbid(unsafe_code)]
+mod builtins;
+pub use builtins::builtin_oracle_packs;
 
 /// Structured outcome of executing a single [`OraclePack`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -70,16 +66,6 @@ fn ja<'a>(v: &'a JsonValue, k: &str) -> &'a [JsonValue] {
 }
 fn t_tbl<'a>(v: &'a TomlValue, k: &str) -> &'a [(String, TomlValue)] {
     v.get(k).and_then(TomlValue::as_table).unwrap_or(&[])
-}
-
-/// Return all 6 built-in portable `OraclePack` templates (§3.4) with canonical `sha256-c1` stamps.
-pub fn builtin_oracle_packs() -> Vec<OraclePack> {
-    let mk = |r: &&str| {
-        let mut p = OraclePack::from_json(&JsonValue::parse(r).unwrap()).unwrap();
-        p.stamp = p.compute_stamp();
-        p
-    };
-    BUILTINS.iter().map(mk).collect()
 }
 
 /// Return true if `pack` is active and declares exact contract coverage for every touched file.
@@ -306,8 +292,22 @@ fn run_path_probe(sp: &JsonValue, root: &Path) -> (Vec<String>, String) {
         f.push("Windows prefix failed".into());
     }
     let lp = "a".repeat(WINDOWS_MAX_PATH_SAFE);
-    let bad = r"\\?\C:\repo\con.txt|\\.\NUL|src/f.rs::$DATA|src/f.rs:ads|src/p.toml.|src/p.toml |con|prn|aux|nul|com1|lpt1";
-    for v in bad.split('|').chain([lp.as_str()]) {
+    let bad = [
+        r"\\?\C:\repo\con.txt",
+        r"\\.\NUL",
+        "src/f.rs::$DATA",
+        "src/f.rs:ads",
+        "src/p.toml.",
+        "src/p.toml ",
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        "com1",
+        "lpt1",
+        lp.as_str(),
+    ];
+    for v in bad {
         if validate_windows_path(v).is_ok() {
             f.push(format!("unsafe vector accepted: {v}"));
         }
@@ -455,87 +455,6 @@ pub fn export_oracle_template(pack: &OraclePack) -> JsonValue {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::velum::crypto::random_hex;
-
-    fn mk_repo(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("praxis_orc_{tag}_{}", random_hex(6)));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(d.join("src")).unwrap();
-        let m = "[package]\nname = \"d\"\nversion = \"0.1.0\"\n[dependencies]\n";
-        let lk = "version = 3\n[[package]]\nname = \"d\"\nversion = \"0.1.0\"\n";
-        fs::write(d.join("Cargo.toml"), m).unwrap();
-        fs::write(d.join("Cargo.lock"), lk).unwrap();
-        fs::write(d.join("src/lib.rs"), "pub fn ok() -> bool { true }\n").unwrap();
-        let g = |a: &str| {
-            let mut cm = Command::new("git");
-            cm.args(a.split(' ')).current_dir(&d);
-            assert!(cm.output().unwrap().status.success());
-        };
-        g("init -q");
-        g("add .");
-        g("-c user.name=p -c user.email=p@x commit -q -m i");
-        d
-    }
-
-    #[test]
-    fn all_six_builtins_defects_symlinks_and_quarantine() {
-        let (packs, repo, clean) = (builtin_oracle_packs(), mk_repo("six"), mk_repo("cln"));
-        assert_eq!(packs.len(), 6);
-        for p in &packs {
-            let r = run_oracle(p, &repo, true);
-            assert!(p.state == OracleState::Active && p.stamp == p.compute_stamp() && r.passed);
-            assert!(!r.quarantined && r.to_json().get("passed") == Some(&JsonValue::Bool(true)));
-        }
-        let mut q = packs[1].clone();
-        q.state = OracleState::QuarantinedOracle;
-        let (fs_, ls_) = (vec!["Cargo.toml".into()], vec!["rust".into()]);
-        assert!(match_active_oracles(&[q, packs[1].clone()], &fs_, &ls_, RiskTier::R1).len() == 1);
-        assert!(js(&export_oracle_template(&packs[0]), "format") == Some("praxis_oracle_pack"));
-        assert!(js(&export_oracle_template(&packs[4]), "format") == Some("probatio_fault_pack"));
-        assert!(js(&export_oracle_template(&packs[5]), "format") == Some("chisel_always_run"));
-
-        let mut dep = packs[1].clone();
-        let bad = "[package]\nname=\"d\"\n[dependencies]\ns=\"1\"\n";
-        fs::write(repo.join("Cargo.toml"), bad).unwrap();
-        let df = run_oracle(&dep, &repo, true);
-        apply_oracle_run_telemetry(&mut dep, &df);
-        assert!(!df.passed && df.caught_defect && !df.quarantined && dep.telemetry.catches == 1);
-        let sup = "#[allow(dead_code)]\npub fn ok() -> bool { true }\n";
-        fs::write(repo.join("src/lib.rs"), sup).unwrap();
-        assert!(dep.state == OracleState::Active && !run_oracle(&packs[2], &repo, false).passed);
-
-        let mut ro = packs[0].clone();
-        #[cfg(windows)]
-        let cstr = r#"[["cmd","/C","echo x > leak.tmp"]]"#;
-        #[cfg(not(windows))]
-        let cstr = r#"[["sh","-c","echo x > leak.tmp"]]"#;
-        ro.spec.set_key("commands", JsonValue::parse(cstr).unwrap());
-        let qr = run_oracle(&ro, &clean, true);
-        apply_oracle_run_telemetry(&mut ro, &qr);
-        assert!(!qr.passed && qr.fixture_defect && qr.quarantined && !qr.caught_defect);
-
-        let mut two = packs[2].clone();
-        let mut fx = run_oracle(&two, &clean, false);
-        (fx.passed, fx.fixture_defect, fx.quarantined) = (false, true, false);
-        apply_oracle_run_telemetry(&mut two, &fx);
-        assert!(ro.state == OracleState::QuarantinedOracle && two.state == OracleState::Active);
-        apply_oracle_run_telemetry(&mut two, &fx);
-        assert!(two.state == OracleState::QuarantinedOracle && !repo.join(".praxis").exists());
-
-        #[cfg(unix)]
-        {
-            let ext = std::env::temp_dir().join(format!("praxis_ext_{}", random_hex(6)));
-            fs::write(&ext, "s").unwrap();
-            std::os::unix::fs::symlink(&ext, clean.join("src/esc.rs")).unwrap();
-            let mut sp = packs[3].clone();
-            let tgt = JsonValue::Str("src/esc.rs".into());
-            sp.spec.set_key("target", tgt);
-            let sr = run_oracle(&sp, &clean, false);
-            assert!(!sr.passed && sr.findings.iter().any(|f| f.contains("SYMLINK_ESCAPE")));
-            let _ = fs::remove_file(&ext);
-        }
-        let _ = (fs::remove_dir_all(&repo), fs::remove_dir_all(&clean));
-    }
-}
+#[path = "oracle_tests.rs"]
+#[forbid(unsafe_code)]
+mod tests;

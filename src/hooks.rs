@@ -94,7 +94,15 @@ pub fn render_hook_config(host: HostKind, praxis_bin: &str, mem_harness_mode: bo
             let stop = format!("{qbin} ingest --host grok --role main --from-siblings --json");
             let abnormal_stop = format!("{qbin} ingest --host grok --terminated-abnormally --json");
             let toml = format!(
-                "[hooks.praxis]\nhost = \"grok\"\nsession_start = {}\nsubagent_start = {}\nsubagent_stop = {}\nstop = {}\nabnormal_stop = {}\n",
+                concat!(
+                    "[hooks.praxis]\n",
+                    "host = \"grok\"\n",
+                    "session_start = {}\n",
+                    "subagent_start = {}\n",
+                    "subagent_stop = {}\n",
+                    "stop = {}\n",
+                    "abnormal_stop = {}\n",
+                ),
                 toml_str(&session_start),
                 toml_str(&subagent_start),
                 toml_str(&subagent_stop),
@@ -139,8 +147,14 @@ pub fn render_hook_config(host: HostKind, praxis_bin: &str, mem_harness_mode: bo
         entries.push((
             "standalone_notes",
             JsonValue::Array(vec![
-                JsonValue::Str(format!("Run `{qbin} init` once in your repo to create .praxis/ (auto-excluded in .git/info/exclude).")),
-                JsonValue::Str("Override store locations via PRAXIS_DIR (project) and PRAXIS_HOME (global).".into()),
+                JsonValue::Str(format!(
+                    "Run `{qbin} init` once in your repo to create .praxis/ \
+                     (auto-excluded in .git/info/exclude)."
+                )),
+                JsonValue::Str(
+                    "Override store locations via PRAXIS_DIR (project) and PRAXIS_HOME (global)."
+                        .into(),
+                ),
             ]),
         ));
     }
@@ -154,7 +168,10 @@ fn select_cmd(qbin: &str, host: &str, role: &str) -> String {
 
 fn stop_cmd(qbin: &str, host: &str, role: &str) -> String {
     format!(
-        "if [ \"${{PRAXIS_TERMINATED_ABNORMALLY:-0}}\" = \"1\" ] || [ \"${{PRAXIS_EXIT_CODE:-0}}\" != \"0\" ]; then {qbin} ingest --host {host} --role {role} --terminated-abnormally --json; else {qbin} ingest --host {host} --role {role} --from-siblings --json; fi"
+        "if [ \"${{PRAXIS_TERMINATED_ABNORMALLY:-0}}\" = \"1\" ] \
+         || [ \"${{PRAXIS_EXIT_CODE:-0}}\" != \"0\" ]; \
+         then {qbin} ingest --host {host} --role {role} --terminated-abnormally --json; \
+         else {qbin} ingest --host {host} --role {role} --from-siblings --json; fi"
     )
 }
 
@@ -179,7 +196,34 @@ fn render_generic_script(bin: &str, mem_harness_mode: bool) -> String {
         format!("#!/usr/bin/env sh\nset -eu\n# Usage: {qbin} run -- <cmd> [args...]\n")
     };
     format!(
-        "{header}PRAXIS_BIN={qbin}\nEPISODE_LOG=\"${{TMPDIR:-/tmp}}/praxis-episode-$$.log\"\nCOMPLETED=0\non_abort() {{\n  if [ \"$COMPLETED\" -eq 0 ]; then\n    \"$PRAXIS_BIN\" ingest --host standalone --terminated-abnormally --json >/dev/null 2>&1 || true\n  fi\n  rm -f \"$EPISODE_LOG\"\n}}\ntrap on_abort INT TERM HUP EXIT\n\"$PRAXIS_BIN\" select --host standalone --budget-bytes 2400 --json >/dev/null || true\nif \"$@\" >\"$EPISODE_LOG\" 2>&1; then\n  COMPLETED=1\n  \"$PRAXIS_BIN\" ingest --host standalone --from-log \"$EPISODE_LOG\" --json >/dev/null || true\nelse\n  RC=$?\n  COMPLETED=1\n  \"$PRAXIS_BIN\" ingest --host standalone --from-log \"$EPISODE_LOG\" --terminated-abnormally --json >/dev/null 2>&1 || true\n  exit \"$RC\"\nfi\n"
+        concat!(
+            "{header}",
+            "PRAXIS_BIN={qbin}\n",
+            "EPISODE_LOG=\"${{TMPDIR:-/tmp}}/praxis-episode-$$.log\"\n",
+            "COMPLETED=0\n",
+            "on_abort() {{\n",
+            "  if [ \"$COMPLETED\" -eq 0 ]; then\n",
+            "    \"$PRAXIS_BIN\" ingest --host standalone --terminated-abnormally ",
+            "--json >/dev/null 2>&1 || true\n",
+            "  fi\n",
+            "  rm -f \"$EPISODE_LOG\"\n",
+            "}}\n",
+            "trap on_abort INT TERM HUP EXIT\n",
+            "\"$PRAXIS_BIN\" select --host standalone --budget-bytes 2400 --json >/dev/null || true\n",
+            "if \"$@\" >\"$EPISODE_LOG\" 2>&1; then\n",
+            "  COMPLETED=1\n",
+            "  \"$PRAXIS_BIN\" ingest --host standalone --from-log \"$EPISODE_LOG\" ",
+            "--json >/dev/null || true\n",
+            "else\n",
+            "  RC=$?\n",
+            "  COMPLETED=1\n",
+            "  \"$PRAXIS_BIN\" ingest --host standalone --from-log \"$EPISODE_LOG\" ",
+            "--terminated-abnormally --json >/dev/null 2>&1 || true\n",
+            "  exit \"$RC\"\n",
+            "fi\n",
+        ),
+        header = header,
+        qbin = qbin,
     )
 }
 

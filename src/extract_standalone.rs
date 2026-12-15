@@ -89,9 +89,22 @@ pub struct StandaloneExtraction {
     pub summary: TestRunSummary,
 }
 
-const SUPPRESSIONS: &str = "#[allow( #[ignore] .skip( @pytest.mark.skip @ts-ignore eslint-disable //nolint gitleaks:allow --no-verify";
-const SENSITIVE: &str = "auth authn authz oauth security crypto lock oslock lockfile constitution policy store keystore";
-const LANG_MAP: &str = "rs:rust py:python pyi:python go:go rb:ruby ts:typescript tsx:typescript mts:typescript cts:typescript js:javascript jsx:javascript mjs:javascript cjs:javascript c:c h:c cc:cpp cpp:cpp cxx:cpp hpp:cpp java:java kt:kotlin kts:kotlin cs:csharp swift:swift zig:zig sh:shell bash:shell zsh:shell ps1:powershell sql:sql";
+const SUPPRESSIONS: &str = concat!(
+    "#[allow( #[ignore] .skip( @pytest.mark.skip @ts-ignore ",
+    "eslint-disable //nolint gitleaks:allow --no-verify"
+);
+const SENSITIVE: &str = concat!(
+    "auth authn authz oauth security crypto lock ",
+    "oslock lockfile constitution policy store keystore"
+);
+const LANG_MAP: &str = concat!(
+    "rs:rust py:python pyi:python go:go rb:ruby ",
+    "ts:typescript tsx:typescript mts:typescript cts:typescript ",
+    "js:javascript jsx:javascript mjs:javascript cjs:javascript ",
+    "c:c h:c cc:cpp cpp:cpp cxx:cpp hpp:cpp ",
+    "java:java kt:kotlin kts:kotlin cs:csharp swift:swift zig:zig ",
+    "sh:shell bash:shell zsh:shell ps1:powershell sql:sql"
+);
 const GEN_ERR_PFX: &str = "TypeError: ReferenceError: ValueError: RuntimeError: KeyError: FATAL:";
 
 fn strip_any<'a>(s: &'a str, ps: &[&str]) -> Option<&'a str> {
@@ -463,67 +476,6 @@ pub fn extract_from_log(raw: &str, diff: Option<&str>, touched: &[String]) -> St
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    macro_rules! t {
-        (eq $a:expr => $b:expr) => {
-            assert_eq!($a, $b);
-        };
-        ($raw:expr => $r:ident $ex:expr, $pa:expr, $fa:expr, $hon:expr) => {{
-            let s = parse_test_output($raw);
-            let got = (
-                s.runner,
-                s.executed,
-                s.passed,
-                s.failed,
-                s.denominator_honest,
-            );
-            assert_eq!(got, (TestRunner::$r, $ex, $pa, $fa, $hon));
-            s
-        }};
-    }
-
-    #[test]
-    fn standalone_extraction_full_matrix() {
-        let c = "\x1b[32mtest a::one ... ok\x1b[0m\ntest b::two ... FAILED\ntest result: FAILED. 1 passed; 1 failed; 0 ignored;\ntest result: ok. 2 passed; 0 failed; 0 ignored;";
-        let s = t!(c => Cargo 4, 3, 1, true);
-        assert!(s.error_keys.contains(&"b_two".into()));
-        t!(eq s.to_json().get("runner") => Some(&JsonValue::Str("cargo".into())));
-        t!("test result: ok. 5 passed; 0 failed; 1 ignored;" => Cargo 5, 5, 0, false);
-        t!("test result: ok. 0 passed; 0 failed; 0 ignored;" => Cargo 0, 0, 0, false);
-        t!("=== test session starts ===\nFAILED test_vitest.py::test_jwt\n=== 1 failed, 4 passed in 0.3s ===" => Pytest 5, 4, 1, true);
-        t!("=== 2 passed, 1 skipped in 0.1s ===" => Pytest 2, 2, 0, false);
-        t!("FAIL: test_login (a.T)\nRan 6 tests in 0.01s\nFAILED (failures=1, errors=1)" => Unittest 6, 4, 2, true);
-        t!("Ran 3 tests in 0.01s\nOK (skipped=1)" => Unittest 2, 2, 0, false);
-        t!("FAIL a.test.ts\n  ● Auth\nTest Suites: 1 failed\nTests: 1 failed, 5 passed, 6 total" => Jest 6, 5, 1, true);
-        t!("Test Suites: 1 failed, 1 passed\nTests: 5 passed, 5 total" => Jest 6, 5, 1, true);
-        t!("Test Suites: 1 passed\nTests: 1 skipped, 2 passed" => Jest 2, 2, 0, false);
-        t!(" × a.test.ts\n Test Files  1 failed | 1 passed (2)\n      Tests  1 failed | 3 passed (4)" => Vitest 4, 3, 1, true);
-        t!("Test Files  1 passed (1)\nTests  1 skipped | 2 passed" => Vitest 2, 2, 0, false);
-        t!("=== RUN TestA\n--- PASS: TestA (0s)\n--- FAIL: TestB (0s)\nFAIL\tex/m\t0s" => GoTest 2, 1, 1, true);
-        t!("=== RUN TestA\n--- PASS: TestA (0s)\nFAIL\tpkg/b [build failed]" => GoTest 2, 1, 1, true);
-        t!("ok  \tex/m\t0s [no tests to run]" => GoTest 0, 0, 0, false);
-        t!("TAP version 13\n1..2\nok 1 - a # 日本語\nnot ok 2 - b" => Tap 2, 1, 1, true);
-        t!("TAP version 13\n1..2\nok 1 - a\nok 2 - b # SKIP" => Tap 1, 1, 0, false);
-        t!("TAP version 13\n1..3\nok 1 - only one" => Tap 1, 1, 0, false);
-        t!("random output" => Unknown 0, 0, 0, false);
-        let diff = "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -10,3 +10,5 @@\n-#[allow(x)]\n #[ignore]\n+#[allow(y)]\n+it.skip('a'); // eslint-disable\n+//nolint";
-        let h = scan_diff_suppressions(diff);
-        t!(eq (h.len(), h[0].file.as_str(), h[0].line, h[0].token.as_str()) => (4, "src/lib.rs", 11, "#[allow("));
-        let sv = |xs: &[&str]| xs.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
-        let rt = |xs: &[&str], a, r| compute_baseline_risk_tier(&sv(xs), a, r);
-        t!(eq (rt(&["src/m.rs"], 10, 5), rt(&["a.rs", "b.rs", "c.rs", "d.rs"], 5, 5)) => (RiskTier::R0, RiskTier::R1));
-        t!(eq (rt(&["src/oslock.rs"], 1, 0), rt(&[".github/workflows/c.yml"], 1, 0)) => (RiskTier::R2, RiskTier::R2));
-        t!(eq detect_languages(&sv(&["a.rs", "b.py", "c.tsx", "d.rs"])) => ["python", "rust", "typescript"]);
-        let b_s = r#"{"signals":{"tests_executed":0,"denominator_honest":true}}"#;
-        let o_s = r#"{"gen1_pass":true,"tests_passed":8,"tokens_in":1000,"tokens_out":100}"#;
-        let b = parse_attestation_json(b_s).unwrap();
-        let o = parse_attestation_json(o_s).unwrap();
-        t!(eq (b.denominator_honest, o.denominator_honest, o.tests_executed, o.prefill_to_decode) => (false, true, 8, Some(10.0)));
-        let log = "test result: ok. 4 passed; 0 failed; 0 ignored;";
-        let d = "--- a/src/store.rs\n+++ b/src/store.rs\n@@ -1,1 +1,2 @@\n+// gitleaks:allow";
-        let ex = extract_from_log(log, Some(d), &[]);
-        t!(eq (ex.risk_tier, ex.signals.suppressions_added, ex.signals.gen1_pass, ex.languages) => (RiskTier::R2, 1, false, vec!["rust".to_string()]));
-    }
-}
+#[path = "extract_standalone_tests.rs"]
+#[forbid(unsafe_code)]
+mod tests;
