@@ -182,7 +182,24 @@ impl Ctx {
     }
 }
 
+pub(super) fn is_win_abs(raw: &str) -> bool {
+    let b = raw.as_bytes();
+    raw.starts_with('\\')
+        || (b.len() >= 3
+            && b[0].is_ascii_alphabetic()
+            && b[1] == b':'
+            && matches!(b[2], b'\\' | b'/'))
+}
+
 pub(super) fn read_confined(root: &Path, raw: &str) -> Result<String, PraxisError> {
+    #[cfg(not(windows))]
+    if is_win_abs(raw) {
+        return Err(PraxisError::with_path(
+            ErrorCode::PathConfinement,
+            "Windows absolute/UNC path forbidden",
+            raw,
+        ));
+    }
     let p = Path::new(raw);
     let abs = path_norm::confine_to_root(root, p)?;
     path_norm::check_no_symlink_components(root, p)?;

@@ -13,7 +13,7 @@ use crate::{
 };
 
 use super::mcp_tools::{
-    abool, aget, astr, inv, jmap, js, ok_j, pe, read_confined, Ctx, StorePaths, TRes,
+    abool, aget, astr, inv, is_win_abs, jmap, js, ok_j, pe, read_confined, Ctx, StorePaths, TRes,
 };
 
 const INGEST_FIELD_MAP: &str = "\
@@ -86,17 +86,11 @@ pub(super) fn do_ingest(paths: &StorePaths, a: &JsonValue) -> TRes {
     }
     if let Some(raw) = astr(a, "from_log") {
         let ok = !raw.contains('\n') && !raw.contains('\r') && raw.len() < 256;
-        let b = raw.as_bytes();
-        let win_abs = raw.starts_with('\\')
-            || (b.len() >= 3
-                && b[0].is_ascii_alphabetic()
-                && b[1] == b':'
-                && matches!(b[2], b'\\' | b'/'));
         let esc = raw.starts_with('/')
             || raw.starts_with("..")
             || raw.contains("/../")
             || raw.contains("\\..\\")
-            || win_abs;
+            || is_win_abs(raw);
         let txt = match rp.filter(|r| ok && (esc || fs::symlink_metadata(r.join(raw)).is_ok())) {
             Some(r) => read_confined(r, raw).map_err(pe)?,
             None => raw.into(),
