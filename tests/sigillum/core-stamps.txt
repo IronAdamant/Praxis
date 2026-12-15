@@ -1,0 +1,7 @@
+# The sha256-c1 stamp of src/sigillum_core.rs in each Sigillum release.
+# A crate that embeds a copy asserts its copy's stamp is one of these.
+# Append-only: one line per release; a release that did not change the file
+# repeats the previous stamp. `sigillum embed-check` reads this list.
+0.2.0 sha256-c1:6272dfaa3e99e86ff26100b0ac080a03f8abf335b7dd28f4f4af8704434f641e
+0.3.0 sha256-c1:6272dfaa3e99e86ff26100b0ac080a03f8abf335b7dd28f4f4af8704434f641e
+0.4.0 sha256-c1:6272dfaa3e99e86ff26100b0ac080a03f8abf335b7dd28f4f4af8704434f641e

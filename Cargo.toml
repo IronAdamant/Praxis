@@ -1,0 +1,28 @@
+[package]
+name = "praxis"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.83"
+license = "MIT"
+description = "Standalone, zero-dependency External-RSI Controller, Causal Lesson-Lifecycle Engine, and Reusable-Oracle Router"
+publish = false
+autobins = false
+default-run = "praxis"
+
+[lib]
+name = "praxis"
+path = "src/lib.rs"
+
+[[bin]]
+name = "praxis"
+path = "src/main.rs"
+
+[[bin]]
+name = "praxis-mcp"
+path = "src/praxis_mcp.rs"
+
+[dependencies]
+
+[dev-dependencies]
+
+[build-dependencies]
