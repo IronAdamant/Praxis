@@ -4,6 +4,16 @@ All notable changes to Praxis are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-16
+
+### Fixed
+- **Windows same-drive path confinement bypass:** Skip bare `Component::Prefix(_)` before `fs::canonicalize` in `path_norm::resolve_rel` so same-drive absolute paths cannot resolve to CWD on Windows and always fail closed with `PATH_CONFINEMENT`.
+- **Cross-OS MCP confinement parity:** Reject Windows drive-letter and UNC paths (`C:\...`, `\\?\...`, `\...`) with `PATH_CONFINEMENT` in `praxis-mcp` (`praxis_ingest` `from_log` and `read_confined`) identically on Windows, macOS, and Linux.
+- **MCP `praxis_test_plan` in non-git / unborn-`HEAD` workspaces:** Match CLI `praxis test-plan` by passing an empty diff override when outside a Git repo or before an initial commit (`#153` zero-file non-creation preserved).
+- **Windows `.cmd`/`.bat` shim resolution in `praxis run` & oracles:** Resolve bare `PATH` shims (`.exe`, `.com`, `.cmd`, `.bat` such as `npm`, `pnpm`, `npx`, `yarn`) in `git_util::resolve_cmd_bin` while keeping Git-for-Windows `sh.exe` precedence and WSL `bash.exe` refusal.
+- **Windows `praxis run` crash detection & console UTF-8 streaming:** Classify Windows NTSTATUS error exit codes (`0xC000_0000..=0xCFFF_FFFF`, e.g. `STATUS_ACCESS_VIOLATION` / `STATUS_CONTROL_C_EXIT`) as abnormal termination (`halt_escalate = true`) while keeping ordinary `-1` normal, and buffer split multi-byte UTF-8 chunks in `drain_pipe` for Windows console (`--human`) streaming.
+- **Modern Rust Clippy compatibility:** Cleaned up 7 newer-rustc Clippy `-D warnings` lints while staying clean on Rust `1.83.0` MSRV and within the 500-LOC module ceiling.
+
 ## [0.1.0] - 2026-12-16
 
 ### Added
