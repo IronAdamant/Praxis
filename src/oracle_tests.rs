@@ -17,7 +17,7 @@ fn mk_repo(tag: &str) -> PathBuf {
     };
     git("init -q");
     git("add .");
-    git("-c user.name=p -c user.email=p@x commit -q -m i");
+    git("-c maintenance.auto=0 -c gc.auto=0 -c user.name=p -c user.email=p@x commit -q -m i");
     d
 }
 

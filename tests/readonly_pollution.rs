@@ -80,6 +80,7 @@ fn walk_tree(base: &Path, cur: &Path, out: &mut BTreeMap<String, EntryKind>) {
 fn run_git(repo: &Path, args: &[&str]) {
     let out = Command::new("git")
         .arg("--no-optional-locks")
+        .args(["-c", "maintenance.auto=0", "-c", "gc.auto=0"])
         .args(args)
         .current_dir(repo)
         .env("GIT_OPTIONAL_LOCKS", "0")
