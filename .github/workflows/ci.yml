@@ -7,6 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -63,7 +67,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $bin = (Resolve-Path (if ($IsWindows) { "target/release/praxis.exe" } else { "target/release/praxis" })).Path
+          $rel = if ($IsWindows) { "target/release/praxis.exe" } else { "target/release/praxis" }
+          $bin = (Resolve-Path $rel).Path
           $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("praxis-ci-run-" + [System.Guid]::NewGuid().ToString("N"))
           New-Item -ItemType Directory -Force -Path $tmp | Out-Null
           try {
@@ -72,9 +77,9 @@ jobs:
             Push-Location $tmp
             try {
               if ($IsWindows) {
-                $out = (& $bin run --human -- cmd /C "echo test result: ok. 2 passed; 0 failed; 0 ignored;") -join "`n"
+                $out = (& $bin run --human '--' cmd /C "echo test result: ok. 2 passed; 0 failed; 0 ignored;") -join "`n"
               } else {
-                $out = (& $bin run --human -- sh -c "echo 'test result: ok. 2 passed; 0 failed; 0 ignored;'") -join "`n"
+                $out = (& $bin run --human '--' sh -c "echo 'test result: ok. 2 passed; 0 failed; 0 ignored;'") -join "`n"
               }
               if ($LASTEXITCODE -ne 0) { throw "praxis run exited with $LASTEXITCODE" }
               if ($out -notmatch "test result: ok\. 2 passed;") { throw "missing streamed output: $out" }
