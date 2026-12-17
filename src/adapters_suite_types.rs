@@ -1,8 +1,11 @@
 //! Suite adapter configuration table and read-only receipt types.
 
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::Path;
 
-use crate::schema::{FailureClass, RiskTier, ToolLedgerRecord};
+use crate::schema::{FailureClass, RiskTier, ToolLedgerRecord, ToolStatus};
+use crate::velum::json::JsonValue;
 
 pub(super) const SUITE_SPECS: &[(&str, &str, &str, &str)] = &[
     ("probatio", "PROBATIO_DIR", ".probatio", ""),
@@ -65,6 +68,7 @@ pub struct ProbatioReceipt {
     pub total: u32,
     pub complete: bool,
     pub survivor_locations: Vec<String>,
+    pub covered_files: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -102,4 +106,98 @@ pub struct SuiteSnapshot {
     pub probatio: Option<ProbatioReceipt>,
     pub chisel: Option<ChiselReceipt>,
     pub tool_ledger: Vec<ToolLedgerRecord>,
+}
+
+fn str_of(v: &JsonValue, ks: &str) -> String {
+    ks.split(' ')
+        .find_map(|k| v.get(k)?.as_str().map(str::trim).filter(|s| !s.is_empty()))
+        .unwrap_or("")
+        .into()
+}
+
+type Out = (ToolStatus, String);
+type ReadBytesFn = fn(&Path, &Path) -> Result<Vec<u8>, Out>;
+type ReadJsonFn = fn(&Path, &Path) -> Result<JsonValue, Out>;
+
+/// Read actual on-disk sibling store layouts (`.adsertio/claims/*.json`,
+/// `coordination.jsonl`, `.libellus/agents`, `atlas.bin`, `.wikifier/*`, `.stele-context/*`).
+pub(super) fn read_real_other(
+    tool: &str,
+    dir: &Path,
+    snap: &mut SuiteSnapshot,
+    read_bytes: ReadBytesFn,
+    read_json: ReadJsonFn,
+) -> Option<Result<Out, Out>> {
+    use ToolStatus::{NotRun, Pass};
+    match tool {
+        "adsertio" => {
+            let claims = dir.join("claims");
+            if !claims.is_dir() {
+                return None;
+            }
+            let rd = fs::read_dir(&claims).ok()?;
+            let mut files: Vec<_> = rd
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "json"))
+                .collect();
+            files.sort();
+            if files.is_empty() {
+                return Some(Ok((NotRun, format!("{} (no claims)", claims.display()))));
+            }
+            let (mut ver, mut refut) = (0u32, 0u32);
+            for f in &files {
+                let d = match read_json(dir, f) {
+                    Ok(v) => v,
+                    Err(e) => return Some(Err(e)),
+                };
+                match str_of(&d, "status verdict").to_ascii_lowercase().as_str() {
+                    "verified" | "confirmed" => ver += 1,
+                    "refuted" | "false_positive" => refut += 1,
+                    _ => {}
+                }
+            }
+            if ver + refut > 0 {
+                snap.signals_patch.critic_precision = Some(f64::from(ver) / f64::from(ver + refut));
+            }
+            Some(Ok((Pass, claims.display().to_string())))
+        }
+        "coordinationhub" => {
+            let log = dir.join("coordination.jsonl");
+            if fs::symlink_metadata(&log).is_err() {
+                return None;
+            }
+            let bytes = match read_bytes(dir, &log) {
+                Ok(b) => b,
+                Err(e) => return Some(Err(e)),
+            };
+            let txt = String::from_utf8_lossy(&bytes);
+            let mut defects = 0u32;
+            for line in txt.lines().filter(|l| !l.trim().is_empty()) {
+                if let Ok(v) = JsonValue::parse(line) {
+                    let k = str_of(&v, "kind type event").to_ascii_lowercase();
+                    if k == "seam_defect" {
+                        defects = defects.saturating_add(1);
+                    }
+                }
+            }
+            if defects > 0 {
+                snap.signals_patch.seam_defects = Some(defects);
+            }
+            Some(Ok((Pass, log.display().to_string())))
+        }
+        "libellus" => {
+            let ag = dir.join("agents");
+            ag.is_dir().then(|| Ok((Pass, ag.display().to_string())))
+        }
+        "atlas" => {
+            let bin = dir.join("atlas.bin");
+            bin.is_file().then(|| Ok((Pass, bin.display().to_string())))
+        }
+        "wikifier" | "stele-context" => {
+            let any = fs::read_dir(dir).ok()?.flatten().next()?;
+            Some(Ok((Pass, any.path().display().to_string())))
+        }
+        _ => None,
+    }
 }

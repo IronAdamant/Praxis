@@ -89,6 +89,52 @@ pub fn normalize_posix_rel(path: &str) -> String {
     normalize_inner(path, false)
 }
 
+/// Normalize a user-supplied file path relative to `repo_root` when possible, handling
+/// Windows prefixes, absolute paths, and case differences on case-insensitive filesystems
+/// (or matching existing files under `repo_root`) so `--files` gives the same result
+/// regardless of how a path is spelled.
+pub fn normalize_repo_rel(repo_root: Option<&Path>, raw: &str) -> String {
+    let stripped = strip_windows_device_prefix(raw.trim());
+    let norm = normalize_posix_rel(&stripped);
+    let Some(root) = repo_root else {
+        return norm;
+    };
+    let strip_root = |p: &str, r: &str| -> Option<String> {
+        let r = r.trim_end_matches('/');
+        if r.is_empty() {
+            return None;
+        }
+        let plen = p.len();
+        let rlen = r.len();
+        if plen > rlen
+            && p.is_char_boundary(rlen)
+            && p[..rlen].eq_ignore_ascii_case(r)
+            && p.as_bytes()[rlen] == b'/'
+        {
+            return Some(normalize_posix_rel(&p[rlen + 1..]));
+        }
+        None
+    };
+    let r_raw = normalize_posix_rel(&strip_windows_device_prefix(&root.to_string_lossy()));
+    let r_can = fs::canonicalize(root)
+        .ok()
+        .map(|c| normalize_posix_rel(&strip_windows_device_prefix(&c.to_string_lossy())));
+    let rel = strip_root(&norm, &r_raw)
+        .or_else(|| r_can.as_deref().and_then(|rc| strip_root(&norm, rc)))
+        .unwrap_or(norm);
+    // Recover on-disk casing when the file exists inside `repo_root`.
+    if !rel.starts_with('/') && !rel.starts_with("..") {
+        let cand = root.join(&rel);
+        if let (Ok(cc), Some(rc)) = (fs::canonicalize(&cand), r_can.as_deref()) {
+            let cs = normalize_posix_rel(&strip_windows_device_prefix(&cc.to_string_lossy()));
+            if let Some(exact) = strip_root(&cs, rc) {
+                return exact;
+            }
+        }
+    }
+    rel
+}
+
 /// Strip Windows Win32 verbatim/device prefixes (`\\?\`, `\\.\`, `\\?\UNC\`, `\\.\UNC\`)
 /// and normalize `\` separators to `/`.
 pub fn strip_windows_device_prefix(raw: &str) -> String {
@@ -448,99 +494,6 @@ pub fn glob_match(pattern: &str, path: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn scratch(name: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("praxis-path-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&p);
-        fs::create_dir_all(&p).unwrap();
-        p
-    }
-
-    #[test]
-    fn posix_ntfs_and_windows_validation() {
-        assert_eq!(normalize_posix_rel("./src\\a//./b.rs"), "src/a/b.rs");
-        assert_eq!(
-            (normalize_posix_rel("./"), normalize_posix_rel("../a")),
-            ("".into(), "../a".into())
-        );
-        assert_eq!(normalize_posix_rel("a/b/../c"), "a/c");
-        let (sw, ns, vw) = (
-            strip_windows_device_prefix,
-            normalize_ntfs_segment,
-            validate_windows_path,
-        );
-        assert_eq!(sw(r"\\?\C:\repo\a.rs"), "C:/repo/a.rs");
-        assert_eq!(sw(r"\\.\C:\repo\a.rs"), "C:/repo/a.rs");
-        assert_eq!(sw(r"\\?\UNC\s\sh\a"), "//s/sh/a");
-        assert_eq!(ns("file.rs::$DATA", false), "file.rs");
-        assert_eq!(ns("file.rs:ads", false), "file.rs");
-        assert_eq!(ns("policy.toml. . ", false), "policy.toml");
-        assert_eq!(ns(".. ", false), "..");
-        assert_eq!(ns("C:", true), "C:");
-        assert_eq!(ns("C:foo.rs.:ads", true), "C:foo.rs");
-        assert_eq!(ns("C:::$DATA", true), "C");
-        assert_eq!(
-            normalize_ntfs_path(r"\\?\C:\r\.\s\..\f.rs.::$DATA"),
-            "C:/r/f.rs"
-        );
-        assert_eq!(vw(r"\\?\C:\repo\src\lib.rs").unwrap(), "C:/repo/src/lib.rs");
-        let bads = r"con|src/CON.txt|src/nul.rs|aux|PRN.log|com1|COM9.json|lpt1.txt|LPT9|\\.\NUL|src/f.rs::$DATA|src/f.rs:ads|src/p.toml.|src/p.toml |src/.. ";
-        for b in bads.split('|') {
-            assert_eq!(vw(b).unwrap_err().code, ErrorCode::PathConfinement, "{b}");
-        }
-        let long = vw(&"a".repeat(259)).unwrap_err();
-        assert!(long.code == ErrorCode::PathConfinement && long.message.contains("PRAXIS_DIR"));
-        assert!(vw("src/console.rs").is_ok() && vw("src/com10.rs").is_ok());
-    }
-
-    #[test]
-    fn glob_matching_and_redos_resistance() {
-        assert!(glob_match("src/*store*.rs", "./src\\store.rs"));
-        assert!(!glob_match("src/*store*.rs", "src/sub/store.rs"));
-        assert!(
-            glob_match("src/**/*.rs", "src/lib.rs") && glob_match("src/**/*.rs", "src/a/b/lib.rs")
-        );
-        assert!(glob_match("**/*.rs", "lib.rs") && glob_match("src/**", "src"));
-        assert!(glob_match("src/**", "src/a/b.rs") && !glob_match("src/**", "src2/a.rs"));
-        assert!(glob_match("src/?.rs", "src/a.rs") && !glob_match("src/?.rs", "src/ab.rs"));
-        assert!(!glob_match(
-            "**/**/**/**/**/**/x",
-            &format!("{}y", "a/".repeat(40))
-        ));
-    }
-
-    #[test]
-    fn confinement_blocks_traversal_and_symlinks() {
-        let base = scratch("confine");
-        let (root, outside) = (base.join("repo"), base.join("outside.txt"));
-        fs::create_dir_all(root.join("src")).unwrap();
-        fs::create_dir_all(root.join(".praxis")).unwrap();
-        fs::write(&outside, "secret").unwrap();
-        fs::write(root.join("src/ok.rs"), "fn main(){}").unwrap();
-        let c = |p| confine_to_root(&root, Path::new(p)).unwrap_err().code;
-        assert_eq!(c("../outside.txt"), ErrorCode::PathConfinement);
-        assert!(!is_symlink_path(&root.join("src/ok.rs")));
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(&outside, root.join("src/esc")).unwrap();
-            std::os::unix::fs::symlink(root.join("src/ok.rs"), root.join(".praxis/in")).unwrap();
-            std::os::unix::fs::symlink(root.join("src/ok.rs"), root.join("src/int_ok")).unwrap();
-            assert_eq!(
-                (c("src/esc"), c(".praxis/in")),
-                (ErrorCode::SymlinkEscape, ErrorCode::SymlinkEscape)
-            );
-            assert!(confine_to_root(&root, Path::new("src/int_ok")).is_ok());
-            assert_eq!(
-                check_no_symlink_components(&root, Path::new("src/int_ok"))
-                    .unwrap_err()
-                    .code,
-                ErrorCode::SymlinkEscape
-            );
-        }
-        let fut = confine_to_root(&root, Path::new(".praxis/future/state.wal")).unwrap();
-        assert!(fut.ends_with(".praxis/future/state.wal") && !root.join(".praxis/future").exists());
-        let _ = fs::remove_dir_all(&base);
-    }
-}
+#[path = "path_norm_tests.rs"]
+#[forbid(unsafe_code)]
+mod tests;

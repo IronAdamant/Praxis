@@ -217,14 +217,10 @@ fn all_readonly_cli_and_mcp_operations_create_zero_files_or_locks() {
         ("stats", vec!["stats"]),
         ("test-plan", vec!["test-plan", "--files", "src/lib.rs"]),
         ("oracle list", vec!["oracle", "list"]),
+        ("lessons", vec!["lessons"]),
         (
             "oracle export",
-            vec![
-                "oracle",
-                "export",
-                "--id",
-                "orc_probatio_fault_pack_00000005",
-            ],
+            vec!["oracle", "export", "--id", "orc_cargo_zero_deps_00000002"],
         ),
         ("tombstone list", vec!["tombstone", "list"]),
         (

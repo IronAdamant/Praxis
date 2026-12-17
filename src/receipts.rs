@@ -97,7 +97,10 @@ pub fn collect_in(repo: &Path, dir: &Path, head_tree: &str) -> Vec<EvidenceRef> 
     let Some(doc) = load_trammel_doc(dir) else {
         return Vec::new();
     };
-    let rows = doc.get("steps").and_then(JsonValue::as_array).unwrap_or(&[]);
+    let rows = doc
+        .get("steps")
+        .and_then(JsonValue::as_array)
+        .unwrap_or(&[]);
     let s = |v: &JsonValue, k: &str| v.get(k).and_then(JsonValue::as_str).map(str::to_string);
     let n = |v: &JsonValue, k: &str| v.get(k).and_then(JsonValue::as_u64).unwrap_or(0);
     let (mut trees, mut by_cmd) = (BTreeMap::<String, Option<String>>::new(), BTreeMap::new());
@@ -132,15 +135,17 @@ pub fn collect_in(repo: &Path, dir: &Path, head_tree: &str) -> Vec<EvidenceRef> 
             && failed == 0;
         let command = s(rc, "command").unwrap_or_default();
         let (plan, step) = (n(row, "plan_id"), n(row, "id"));
-        by_cmd.entry(command.clone()).or_insert_with(|| EvidenceRef {
-            tool: "trammel".into(),
-            pointer: format!("trammel:store#plan-{plan}/step-{step}"),
-            tree: head_tree.into(),
-            passed: ok,
-            tests: u32::try_from(ran).unwrap_or(u32::MAX),
-            command: cut(&command, 120),
-            extra: BTreeMap::new(),
-        });
+        by_cmd
+            .entry(command.clone())
+            .or_insert_with(|| EvidenceRef {
+                tool: "trammel".into(),
+                pointer: format!("trammel:store#plan-{plan}/step-{step}"),
+                tree: head_tree.into(),
+                passed: ok,
+                tests: u32::try_from(ran).unwrap_or(u32::MAX),
+                command: cut(&command, 120),
+                extra: BTreeMap::new(),
+            });
     }
     by_cmd.into_values().collect()
 }
@@ -165,7 +170,10 @@ pub fn attach(ep: &mut Episode, repo: Option<&Path>, praxis_dir: Option<&Path>) 
 pub fn describe(ep: &Episode) -> Vec<String> {
     let line = |e: &EvidenceRef| {
         let t = &e.tree[..e.tree.len().min(12)];
-        format!("{} (tree {t}, {} tests, `{}`)", e.pointer, e.tests, e.command)
+        format!(
+            "{} (tree {t}, {} tests, `{}`)",
+            e.pointer, e.tests, e.command
+        )
     };
     ep.evidence.iter().filter(|e| e.passed).map(line).collect()
 }

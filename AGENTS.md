@@ -1,6 +1,6 @@
 # Praxis Agent Contract
 
-Praxis (`praxis`, `praxis-mcp`) is a standalone, zero-dependency, pure-`std` Rust External-RSI Controller, Causal Lesson-Lifecycle Engine, and Reusable-Oracle Router. See `PRAXIS_SPEC.md` for full design details.
+Praxis (`praxis`, `praxis-mcp`) is a standalone, zero-dependency, pure-`std` Rust lesson-lifecycle engine and repository-check router. See `PRAXIS_SPEC.md` for full design details.
 
 ## Hard Invariants
 
@@ -28,6 +28,6 @@ cargo build --release --locked
 
 ## MCP Tool Groups (`praxis-mcp`)
 
-- `core`: `praxis_select`, `praxis_ingest`, `praxis_test_plan`, `praxis_inspect`, `praxis_oracle`
+- `core`: `praxis_select`, `praxis_ingest`, `praxis_test_plan`, `praxis_inspect`, `praxis_oracle`, `praxis_candidates_import`, `praxis_reject`
 - `lifecycle`: `praxis_distill`, `praxis_evaluate`
 - `admin`: `praxis_replay`

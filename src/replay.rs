@@ -251,6 +251,7 @@ mod tests {
             role: "builder".into(),
             model_id: "gemini-4-neon".into(),
             canary_arm: arm,
+            git_head_tree: format!("{seq:040x}"),
             risk_tier: RiskTier::R1,
             touched_files: vec!["src/store.rs".into()],
             languages: vec!["rust".into()],
@@ -275,6 +276,15 @@ mod tests {
                 redundant_tests_avoided: avoided,
                 ..Default::default()
             },
+            evidence: vec![crate::schema::EvidenceRef {
+                tool: "trammel".into(),
+                pointer: format!("trammel:store#plan-1/step-{seq}"),
+                tree: format!("{seq:040x}"),
+                passed: pass,
+                tests: 12,
+                command: "cargo test".into(),
+                ..Default::default()
+            }],
             ..Default::default()
         }
     }

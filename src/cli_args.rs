@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use praxis::hooks::HostKind;
 use praxis::promote::PromoteTarget;
 use praxis::schema::{CanaryArm, ErrorCode, LessonKind, LessonState, PraxisError, RiskTier};
-use praxis::velum::json::JsonValue;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OutputMode {
@@ -45,6 +44,10 @@ pub enum Command {
     Stats,
     Promote,
     Revert,
+    Approve,
+    CandidatesImport,
+    Lessons,
+    Reject,
     Tombstone(TombstoneAction),
     Replay,
     Hook,
@@ -99,33 +102,12 @@ pub struct Opts {
     pub submit_file: Option<PathBuf>,
     pub bundle: Option<PathBuf>,
     pub constitution: Option<PathBuf>,
-}
-
-pub fn help_text() -> &'static str {
-    "praxis - External-RSI Controller & Reusable-Oracle Router\n\n\
-USAGE:\n  praxis [--json|--human] <command> [options]\n\n\
-COMMANDS:\n\
-  init [--global]                       Initialize .praxis/ or ~/.praxis/\n\
-  ready                                 Read-only readiness probe\n\
-  select [opts]                         Select budgeted lessons, oracles, and test policy\n\
-  ingest [opts]                         Record episode and run immediate revert checks\n\
-  distill [--dry-run] [--submit-file F] Cluster observations or submit agent draft\n\
-  evaluate [--dry-run] [--cohort-size N] Run 5-gate lifecycle evaluation\n\
-  test-plan [--base HEAD] [--files CSV] Emit survivor-driven minimal testing verdict\n\
-  oracle <list|run|add|export> [opts]   Manage and run portable OraclePacks\n\
-  inspect [--state S] [--id ID]         Inspect lessons, episodes, canaries, lift table\n\
-  stats                                 Compact store counts, lift summary, state_hash\n\
-  promote --id ID [--target T]          Promote to domain store or export Relatum/Mnema\n\
-  revert --id ID --reason TEXT          Manually revert a lesson version\n\
-  tombstone <list|add|check> [opts]     Manage permanent NFKC rejected-pattern tombstones\n\
-  replay --bundle PATH [--constitution] Deterministic offline JSONL replay\n\
-  hook --host <claude|agy|grok|generic> Emit standalone host hook config\n\
-  doctor                                Read-only store, constitution, and suite check\n\
-  run [opts] -- <cmd...>                Run command, capture output, auto-ingest episode\n\
-  constitution-edit --file F --sig S    Signed CLI-only constitution update\n\
-  mcp [--read-only]                     Run stdio JSON-RPC 2.0 MCP server\n\
-  version | --version | -V              Print version\n\
-  help | --help | -h                    Print this help\n"
+    pub memory_dir: Option<PathBuf>,
+    pub relatum_dir: Option<PathBuf>,
+    pub markdown_file: Option<PathBuf>,
+    pub heading: Option<String>,
+    pub limit: Option<usize>,
+    pub offset: Option<usize>,
 }
 
 type Res<T> = Result<T, PraxisError>;
@@ -171,11 +153,15 @@ fn allowed_flags(cmd: Command) -> &'static str {
         ),
         Command::Distill => "--dry-run --submit-file",
         Command::Evaluate => "--dry-run --cohort-size --rationale --cohort-rationale",
-        Command::TestPlan => "--base --files",
+        Command::TestPlan => "--base --files --risk-tier",
         Command::Oracle(_) => "--id --file --clean-head-check --record",
-        Command::Inspect => "--state --id",
+        Command::Inspect => "--state --id --limit --offset",
         Command::Promote => "--id --target --domain",
         Command::Revert => "--id --reason",
+        Command::Approve => "--id",
+        Command::CandidatesImport => "--memory-dir --relatum-dir --markdown --heading --dry-run",
+        Command::Lessons => "--state",
+        Command::Reject => "--id --reason",
         Command::Tombstone(_) => "--kind --error-keys --summary --reason",
         Command::Replay => "--bundle --constitution",
         Command::Hook => "--host --bin",
@@ -239,6 +225,12 @@ fn apply_flag(cmd: Command, o: &mut Opts, k: &str, v: Option<String>) -> Res<()>
         "--submit-file" => o.submit_file = Some(PathBuf::from(val)),
         "--bundle" => o.bundle = Some(PathBuf::from(val)),
         "--constitution" => o.constitution = Some(PathBuf::from(val)),
+        "--memory-dir" => o.memory_dir = Some(PathBuf::from(val)),
+        "--relatum-dir" => o.relatum_dir = Some(PathBuf::from(val)),
+        "--markdown" => o.markdown_file = Some(PathBuf::from(val)),
+        "--heading" => o.heading = Some(val),
+        "--limit" => o.limit = Some(pnum(k, &val)?),
+        "--offset" => o.offset = Some(pnum(k, &val)?),
         _ => return Err(usage(format!("unknown flag '{k}'"))),
     }
     Ok(())
@@ -285,6 +277,19 @@ pub fn parse_args(args: &[String]) -> Res<(OutputMode, Command, Opts)> {
         "stats" => Command::Stats,
         "promote" => Command::Promote,
         "revert" => Command::Revert,
+        "approve" => Command::Approve,
+        "lessons" => Command::Lessons,
+        "reject" => Command::Reject,
+        "candidates" => match args.get(i).map(String::as_str) {
+            Some("--help" | "-h") => return Ok((mode, Command::Help, Opts::default())),
+            Some("import") => (i += 1, Command::CandidatesImport).1,
+            Some(x) => {
+                return Err(usage(format!(
+                    "invalid candidates action '{x}' (expected import)"
+                )))
+            }
+            None => return Err(usage("candidates requires action: import")),
+        },
         "replay" => Command::Replay,
         "hook" => Command::Hook,
         "doctor" => Command::Doctor,
@@ -356,8 +361,19 @@ pub fn parse_args(args: &[String]) -> Res<(OutputMode, Command, Opts)> {
     }
     match cmd {
         Command::Promote if o.id.is_none() => return Err(usage("promote requires --id <id>")),
+        Command::Approve if o.id.is_none() => return Err(usage("approve requires --id <id>")),
         Command::Revert if o.id.is_none() || o.reason.is_empty() => {
             return Err(usage("revert requires --id <id> --reason <text>"));
+        }
+        Command::Reject if o.id.is_none() || o.reason.is_empty() => {
+            return Err(usage("reject requires --id <id> --reason <text>"));
+        }
+        Command::CandidatesImport
+            if o.memory_dir.is_none() && o.relatum_dir.is_none() && o.markdown_file.is_none() =>
+        {
+            return Err(usage(
+                "candidates import requires --memory-dir, --relatum-dir, or --markdown + --heading",
+            ));
         }
         Command::Replay if o.bundle.is_none() => {
             return Err(usage("replay requires --bundle <path>"))
@@ -374,51 +390,6 @@ pub fn parse_args(args: &[String]) -> Res<(OutputMode, Command, Opts)> {
         _ => {}
     }
     Ok((mode, cmd, o))
-}
-
-pub fn fmt_err(mode: OutputMode, e: PraxisError) -> (i32, String, String) {
-    let code = e.exit_code();
-    if mode == OutputMode::Human {
-        return (code, String::new(), format!("error: {e}\n"));
-    }
-    let mut j = e.to_json();
-    j.set_key("ok", JsonValue::Bool(false));
-    (code, format!("{}\n", j.to_json_string()), String::new())
-}
-
-pub fn fmt_human(cmd: Command, v: &JsonValue) -> String {
-    let s = |k| v.get(k).and_then(JsonValue::as_str).unwrap_or("-");
-    let n = |k| v.get(k).and_then(JsonValue::as_i64).unwrap_or(0);
-    let al = |k| v.get(k).and_then(JsonValue::as_array).map_or(0, <[_]>::len);
-    match cmd {
-        Command::Ready | Command::Doctor => {
-            format!("state: {}\nsummary: {}", s("state"), s("summary"))
-        }
-        Command::Select => {
-            let (tk, arm, bf) = (s("episode_token"), s("canary_arm"), s("brief_fenced"));
-            let (lc, oc) = (al("lessons"), al("oracles"));
-            format!("token={tk} arm={arm} lsn={lc} orc={oc}\n{bf}")
-        }
-        Command::TestPlan => {
-            let (vd, rt, pb) = (s("verdict"), s("risk_tier"), s("proof_basis"));
-            format!("verdict: {vd} ({rt})\nproof: {pb}\n{}", s("instructions"))
-        }
-        Command::Stats => {
-            let (e, l, o, t) = (n("episodes"), n("lessons"), n("oracles"), n("tombstones"));
-            let (sv, sh) = (n("redundant_tests_avoided"), s("state_hash"));
-            format!("ep={e} lsn={l} orc={o} tomb={t} saved={sv}\nhash: {sh}")
-        }
-        Command::Run => {
-            let (ec, id) = (n("exit_code"), s("episode_id"));
-            if v.get("streamed").and_then(JsonValue::as_bool) == Some(true) {
-                format!("[praxis] exit={ec} ep={id}")
-            } else {
-                let (so, se) = (s("stdout"), s("stderr"));
-                format!("{so}{se}[praxis] exit={ec} ep={id}")
-            }
-        }
-        _ => v.to_json_pretty(),
-    }
 }
 
 #[cfg(test)]

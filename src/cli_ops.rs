@@ -10,11 +10,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use praxis::adapters_suite::{apply_suite_patch, collect_suite_snapshot};
 use praxis::constitution::{self as con, Constitution, LoadedConstitution};
 use praxis::distill::{distill_state, submit_agent_draft, DistillOptions};
+use praxis::episode_gate;
 use praxis::extract_standalone as ext;
 use praxis::fitness::{evaluate_immediate_reverts, evaluate_lifecycle, EvaluateOptions};
 use praxis::git_util;
 use praxis::oslock::{atomic_rename, fsync_file, FileLock};
-use praxis::path_norm::{check_no_symlink_components, normalize_posix_rel};
+use praxis::path_norm::{check_no_symlink_components, normalize_repo_rel};
+use praxis::receipts;
 use praxis::schema::*;
 use praxis::store::{self, MergedStoreView, DEFAULT_LOCK_WAIT};
 use praxis::velum::crypto::{sha256_hex, uuid_v7};
@@ -208,16 +210,28 @@ pub(crate) fn apply_log_ext(
 pub(crate) fn persist_ep(
     ctx: &EnvCtx,
     c: &Constitution,
-    ep: &Episode,
+    ep: &mut Episode,
     shadow: bool,
 ) -> Res<(bool, JsonValue)> {
-    let st = ctx.append(&[WalRecord::AppendEpisode(ep.clone())])?;
-    let rev = evaluate_immediate_reverts(&st, c, ep);
-    let hit = !rev.transitions.is_empty();
-    if !shadow && !rev.records.is_empty() {
-        ctx.append(&rev.records)?;
-    }
-    Ok((hit, rev.to_json()))
+    let (_, (seq, hit, rj)) = store::transact(&ctx.project_dir, ctx.git_root.as_deref(), |cur| {
+        let mut ep_l = ep.clone();
+        if ep_l.seq == 0 {
+            ep_l.seq = cur.next_seq;
+        }
+        let seq = ep_l.seq;
+        let mut after = cur.clone();
+        let app = WalRecord::AppendEpisode(ep_l.clone());
+        after.apply(&app);
+        let rev = evaluate_immediate_reverts(&after, c, &ep_l);
+        let hit = !rev.transitions.is_empty();
+        let mut recs = vec![app];
+        if !shadow {
+            recs.extend(rev.records.clone());
+        }
+        Ok((recs, (seq, hit, rev.to_json())))
+    })?;
+    ep.seq = seq;
+    Ok((hit, rj))
 }
 
 fn atomic_write(dir: &Path, dst: &Path, pfx: &str, bytes: &[u8]) -> Res<()> {
@@ -282,9 +296,13 @@ pub fn cmd_ingest(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
         ep.canary_arm => o.canary_arm,
         ep.risk_tier => o.risk_tier
     );
-    fill_ep(ctx, &mut ep, m.local.next_seq);
+    fill_ep(ctx, &mut ep, 0);
     if !o.files.is_empty() {
-        ep.touched_files = o.files.iter().map(|f| normalize_posix_rel(f)).collect();
+        ep.touched_files = o
+            .files
+            .iter()
+            .map(|f| normalize_repo_rel(Some(&ctx.root), f))
+            .collect();
     } else if ep.touched_files.is_empty() && o.episode_file.is_none() {
         if let Some(r) = ctx.git_root.as_deref() {
             ep.touched_files = git_util::touched_files_since(r, "HEAD");
@@ -302,7 +320,14 @@ pub fn cmd_ingest(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
         apply_log_ext(ctx, &mut ep, &read_text(lp)?, repl, rts);
     }
     if let Some(ap) = &o.attestation {
-        ep.signals = ext::parse_attestation_json(&read_text(ap)?)?;
+        let s = ext::parse_attestation_json(&read_text(ap)?)?;
+        if let Some((k, _)) = s.extra.iter().next() {
+            return Err(err(
+                ErrorCode::UsageError,
+                format!("unknown key '{k}' in attestation signals"),
+            ));
+        }
+        ep.signals = s;
     }
     if o.from_siblings {
         let ht = (!ep.git_head_tree.is_empty()).then_some(ep.git_head_tree.as_str());
@@ -325,10 +350,21 @@ pub fn cmd_ingest(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
                 .push(mk_sig(hf, &ep.touched_files, "terminated_abnormally"));
         }
     }
-    let (hit, rj) = persist_ep(ctx, &lc.constitution, &ep, o.shadow)?;
+    receipts::attach(&mut ep, ctx.git_root.as_deref(), Some(&ctx.project_dir));
+    if let Some(why) = episode_gate::nothing_in_it(&ep) {
+        let j = jobj! {
+            "ok": Bool(true),
+            "kept": Bool(false),
+            "why_not_kept": Str(why),
+            "episode_id": Str(ep.id)
+        };
+        return Ok((0, j));
+    }
+    let (hit, rj) = persist_ep(ctx, &lc.constitution, &mut ep, o.shadow)?;
     let (code, ej) = (i32::from(hit && !o.shadow), ep.to_json());
     let j = jobj! {
         "ok": Bool(code == 0),
+        "kept": Bool(true),
         "episode": ej,
         "shadow": Bool(o.shadow),
         "reverts_triggered": Bool(hit),
@@ -338,52 +374,69 @@ pub fn cmd_ingest(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
 }
 
 pub fn cmd_distill(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
-    let (lc, st) = (ctx.const_ro()?, ctx.local_ro()?);
+    let lc = ctx.const_ro()?;
     let pid = git_util::project_id(&ctx.root);
     if let Some(sf) = &o.submit_file {
         let mut val = JsonValue::parse(&read_text(sf)?)?;
         if val.get("id").is_none() {
             val.set_key("id", Str(String::new()));
         }
-        let recs = submit_agent_draft(&st, &lc.constitution, &pid, Lesson::from_json(&val)?)?;
+        let draft = Lesson::from_json(&val)?;
+        let recs = if o.dry_run {
+            let st = ctx.local_ro()?;
+            submit_agent_draft(&st, &lc.constitution, &pid, draft)?
+        } else {
+            store::transact(&ctx.project_dir, ctx.git_root.as_deref(), |cur| {
+                let r = submit_agent_draft(cur, &lc.constitution, &pid, draft.clone())?;
+                Ok((r.clone(), r))
+            })?
+            .1
+        };
         let pers = !o.dry_run && !recs.is_empty();
-        if pers {
-            ctx.append(&recs)?;
-        }
         let rj = Array(recs.iter().map(WalRecord::to_json).collect());
         let obj = jobj! { "submitted": Bool(true), "records": rj };
         return Ok((0, tag_dry(obj, o.dry_run, pers)));
     }
     let ht = git_util::head_tree_hash(&ctx.root);
     let capsules = collect_suite_snapshot(&ctx.root, ht.as_deref()).failure_capsules;
-    let res = distill_state(
-        &st,
-        &lc.constitution,
-        &pid,
-        &DistillOptions {
-            dry_run: o.dry_run,
-            capsules,
-        },
-    );
+    let opts = DistillOptions {
+        dry_run: o.dry_run,
+        capsules,
+    };
+    let res = if o.dry_run {
+        let st = ctx.local_ro()?;
+        distill_state(&st, &lc.constitution, &pid, &opts)
+    } else {
+        store::transact(&ctx.project_dir, ctx.git_root.as_deref(), |cur| {
+            let r = distill_state(cur, &lc.constitution, &pid, &opts);
+            let recs = r.records.clone();
+            Ok((recs, r))
+        })?
+        .1
+    };
     let pers = !o.dry_run && !res.records.is_empty();
-    if pers {
-        ctx.append(&res.records)?;
-    }
     Ok((0, tag_dry(res.to_json(), o.dry_run, pers)))
 }
 
 pub fn cmd_evaluate(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
-    let (lc, st) = (ctx.const_ro()?, ctx.local_ro()?);
+    let lc = ctx.const_ro()?;
     let opts = EvaluateOptions {
         cohort_size: o.cohort_size,
         cohort_rationale: o.rationale.clone(),
         dry_run: o.dry_run,
     };
-    let rep = evaluate_lifecycle(&st, &lc.constitution, ctx.git_root.as_deref(), &opts);
+    let rep = if o.dry_run {
+        let st = ctx.local_ro()?;
+        evaluate_lifecycle(&st, &lc.constitution, ctx.git_root.as_deref(), &opts)
+    } else {
+        store::transact(&ctx.project_dir, ctx.git_root.as_deref(), |cur| {
+            let r = evaluate_lifecycle(cur, &lc.constitution, ctx.git_root.as_deref(), &opts);
+            let recs = r.records.clone();
+            Ok((recs, r))
+        })?
+        .1
+    };
     let pers = !o.dry_run && !rep.records.is_empty();
-    if pers {
-        ctx.append(&rep.records)?;
-    }
     Ok((0, tag_dry(rep.to_json(), o.dry_run, pers)))
 }
 

@@ -339,6 +339,31 @@ pub fn parse_test_output(raw: &str) -> TestRunSummary {
     out
 }
 
+const NON_CODE_NAMES: &str =
+    "license copying notice authors contributors .gitignore .gitattributes .editorconfig";
+const NON_CODE_PREFIXES: &str = "readme changelog license. license- contributing";
+const NON_CODE_EXTS: &str =
+    "md markdown mdx txt rst adoc asciidoc org tex rtf pdf png jpg jpeg gif svg ico webp";
+
+/// True when `path` is a source code / script / manifest file rather than prose documentation.
+/// Documentation files (`.md`, `.txt`, `.rst`, `README*`, `CHANGELOG*`, `LICENSE*`, etc.) return
+/// false so prose mentioning `#[allow(` is never flagged as a code suppression.
+pub fn is_code_file(path: &str) -> bool {
+    let norm = path.replace('\\', "/");
+    let base = norm.rsplit('/').next().unwrap_or(&norm);
+    let blo = base.to_ascii_lowercase();
+    if NON_CODE_NAMES.split(' ').any(|n| n == blo)
+        || NON_CODE_PREFIXES.split(' ').any(|p| blo.starts_with(p))
+    {
+        return false;
+    }
+    Path::new(base)
+        .extension()
+        .and_then(|x| x.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .is_none_or(|el| !NON_CODE_EXTS.split(' ').any(|x| x == el))
+}
+
 fn scan_diff(diff: &str) -> (Vec<SuppressionHit>, usize, usize, Vec<String>) {
     let (mut hits, mut files, mut file) = (Vec::new(), Vec::new(), String::new());
     let (mut ln, mut add, mut rem) = (1usize, 0usize, 0usize);
@@ -354,16 +379,18 @@ fn scan_diff(diff: &str) -> (Vec<SuppressionHit>, usize, usize, Vec<String>) {
             ln = d.parse().unwrap_or(ln);
         } else if let Some(a) = l.strip_prefix('+') {
             add += 1;
-            let ig = a.contains("#[ignore =") || a.contains("#[ignore(");
-            let ex = (!a.contains("#[ignore]") && ig).then_some("#[ignore]");
-            for tok in SUPPRESSIONS.split(' ').filter(|t| a.contains(t)).chain(ex) {
-                let (file, token, content) = (file.clone(), tok.into(), a.into());
-                hits.push(SuppressionHit {
-                    file,
-                    line: ln,
-                    token,
-                    content,
-                });
+            if file.is_empty() || is_code_file(&file) {
+                let ig = a.contains("#[ignore =") || a.contains("#[ignore(");
+                let ex = (!a.contains("#[ignore]") && ig).then_some("#[ignore]");
+                for tok in SUPPRESSIONS.split(' ').filter(|t| a.contains(t)).chain(ex) {
+                    let (file, token, content) = (file.clone(), tok.into(), a.into());
+                    hits.push(SuppressionHit {
+                        file,
+                        line: ln,
+                        token,
+                        content,
+                    });
+                }
             }
             ln += 1;
         } else if !l.starts_with("--- ") {

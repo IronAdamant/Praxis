@@ -326,6 +326,7 @@ pub(super) fn apply_revert(
             reason: why.into(),
             created_at_ms: ts,
             source_lesson_id: Some(u.id.clone()),
+            by: String::new(),
             extra: BTreeMap::new(),
         };
         rep.records.push(WalRecord::AddTombstone(tb));

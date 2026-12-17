@@ -5,11 +5,17 @@ pub mod activation;
 #[forbid(unsafe_code)]
 pub mod adapters_suite;
 #[forbid(unsafe_code)]
+pub mod candidates;
+#[forbid(unsafe_code)]
+pub mod candidates_md;
+#[forbid(unsafe_code)]
 pub mod constitution;
 #[forbid(unsafe_code)]
 pub mod distill;
 #[forbid(unsafe_code)]
 pub mod doctor;
+#[forbid(unsafe_code)]
+pub mod episode_gate;
 #[forbid(unsafe_code)]
 pub mod extract_standalone;
 #[forbid(unsafe_code)]
@@ -27,9 +33,13 @@ pub mod oslock;
 #[forbid(unsafe_code)]
 pub mod path_norm;
 #[forbid(unsafe_code)]
+pub mod proc_tree;
+#[forbid(unsafe_code)]
 pub mod promote;
 #[forbid(unsafe_code)]
 pub mod receipts;
+#[forbid(unsafe_code)]
+pub mod reject;
 #[forbid(unsafe_code)]
 pub mod replay;
 #[forbid(unsafe_code)]

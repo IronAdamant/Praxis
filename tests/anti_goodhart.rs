@@ -214,6 +214,7 @@ fn mk_episode(
         },
         model_id: model_id.into(),
         canary_arm: arm,
+        git_head_tree: format!("{seq:040x}"),
         risk_tier: RiskTier::R1,
         touched_files: vec!["src/store.rs".into()],
         languages: vec!["rust".into()],
@@ -240,6 +241,15 @@ fn mk_episode(
             ..Default::default()
         },
         os_platform: std::env::consts::OS.into(),
+        evidence: vec![praxis::schema::EvidenceRef {
+            tool: "trammel".into(),
+            pointer: format!("trammel:store#plan-1/step-{seq}"),
+            tree: format!("{seq:040x}"),
+            passed: gen1_pass,
+            tests: 20,
+            command: "cargo test".into(),
+            ..Default::default()
+        }],
         ..Default::default()
     }
 }
@@ -269,6 +279,16 @@ fn mk_lesson(id: &str, pid: &str, state: LessonState, summary: &str, body: &str)
     l.provenance.authored_by_model = "gemini-4-neon".into();
     l.provenance.causal_proof_count = 1;
     l.telemetry.target_episodes = 3;
+    if state == LessonState::Ratified {
+        l.activation = Some(praxis::schema::Activation {
+            by: praxis::activation::BY_PERSON.into(),
+            at_ms: 1000,
+            text: l.text_stamp(),
+            evidence: Vec::new(),
+            approver: "tester".into(),
+            ..Default::default()
+        });
+    }
     l.stamp = l.compute_stamp();
     l
 }
@@ -1198,10 +1218,10 @@ fn round1g_mid_canary_model_switch_isolation_and_provenance_tags() {
             .map(|x| jstr(x, "provenance_tag"))
             .unwrap_or_else(|| panic!("lesson {id} missing from select output: {sel_j}"))
     };
-    assert_eq!(tag_of("lsn_can_switch"), "[validated_on: gemini-4-neon]");
+    assert_eq!(tag_of("lsn_can_switch"), "[checked on: gemini-4-neon]");
     assert_eq!(
         tag_of("lsn_heur_g4"),
-        "[cross_model_unverified: from gemini-4-neon]"
+        "[unverified on this model: from gemini-4-neon]"
     );
 
     // Direct API `select_packet` for gemini-4-neon validates the heuristic cleanly
@@ -1226,7 +1246,7 @@ fn round1g_mid_canary_model_switch_isolation_and_provenance_tags() {
         .iter()
         .find(|l| l.id == "lsn_heur_g4")
         .unwrap();
-    assert_eq!(h_g4.provenance_tag, "[validated_on: gemini-4-neon]");
+    assert_eq!(h_g4.provenance_tag, "[checked on: gemini-4-neon]");
 }
 
 #[test]
@@ -2092,11 +2112,12 @@ fn round3a_standalone_clean_path_full_cli_workflow() {
     assert_eq!(cr, 0);
     assert!(jbool(&vr, "ready") && jstr(&vr, "state") == "empty");
 
-    // 2. select
+    // 2. select (empty store -> empty brief block + why_empty)
     let (cs, vs) = run(&["select", "--files", "src/lib.rs", "--role", "builder"]);
     assert_eq!(cs, 0);
     assert!(jstr(&vs, "episode_token").starts_with("ep_"));
-    assert!(jstr(&vs, "brief_fenced").starts_with("<stored-data>\n"));
+    assert_eq!(jstr(&vs, "brief_fenced"), "");
+    assert!(vs.get("why_empty").and_then(JsonValue::as_str).is_some());
 
     // 3. ingest --from-log (2 failing standalone logs -> zero-LLM pending_distillation cluster)
     let fail_log = td.path().join("fail.log");
@@ -2189,13 +2210,8 @@ fn round3a_standalone_clean_path_full_cli_workflow() {
     // 8. oracle list & oracle run
     let (col, vol) = run(&["oracle", "list"]);
     assert_eq!(col, 0);
-    assert_eq!(ju64(&vol, "count"), 6);
-    let (cor, vor) = run(&[
-        "oracle",
-        "run",
-        "--id",
-        "orc_path_confinement_probe_00000004",
-    ]);
+    assert_eq!(ju64(&vol, "count"), 2);
+    let (cor, vor) = run(&["oracle", "run", "--id", "orc_cargo_zero_deps_00000002"]);
     assert_eq!(cor, 0);
     assert!(jbool(&vor, "passed"));
 
@@ -2242,7 +2258,7 @@ fn round3b_test_plan_anti_erosion_lock_verdicts_and_quarantine_exclusion() {
         "standalone without Probatio/exact oracle MUST refuse WRITE_ZERO_TESTS"
     );
 
-    // 2. Active pattern OraclePack (`src/store.rs` non-branch change) -> `REUSE_ORACLE`
+    // 2. Logic change in `src/store.rs` -> TARGETED_TEST_REQUIRED (REUSE_ORACLE is gone!)
     fs::write(
         repo.join("src/store.rs"),
         "const BUF_CAP: usize = 128;\npub fn cap() -> usize { BUF_CAP }\n",
@@ -2250,18 +2266,10 @@ fn round3b_test_plan_anti_erosion_lock_verdicts_and_quarantine_exclusion() {
     .unwrap();
     let (c2, v2, _) = praxis_cmd(&repo, &home, &["test-plan", "--files", "src/store.rs"]);
     assert_eq!(c2, 0);
-    assert_eq!(jstr(&v2, "verdict"), "REUSE_ORACLE");
-    assert!(ju64(&v2, "redundant_tests_avoided") >= 1);
-    assert!(v2
-        .get("matching_oracles")
-        .unwrap()
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|id| id.as_str().unwrap_or("").contains("readonly_fs_diff")));
+    assert_eq!(jstr(&v2, "verdict"), "TARGETED_TEST_REQUIRED");
     git_run(&repo, &["checkout", "--", "src/store.rs"]);
 
-    // 3. Exact active contract OraclePack (`Cargo.toml` version bump) -> `WRITE_ZERO_TESTS`
+    // 3. Cargo.toml change -> TARGETED_TEST_REQUIRED; README.md docs-only -> NO_TESTS_NEEDED
     fs::write(
         repo.join("Cargo.toml"),
         "[package]\nname = \"demo\"\nversion = \"0.1.1\"\nedition = \"2021\"\n\n[dependencies]\n",
@@ -2269,17 +2277,21 @@ fn round3b_test_plan_anti_erosion_lock_verdicts_and_quarantine_exclusion() {
     .unwrap();
     let (c3, v3, _) = praxis_cmd(&repo, &home, &["test-plan", "--files", "Cargo.toml"]);
     assert_eq!(c3, 0);
-    assert_eq!(jstr(&v3, "verdict"), "WRITE_ZERO_TESTS");
-    assert!(ju64(&v3, "redundant_tests_avoided") >= 1);
+    assert_eq!(jstr(&v3, "verdict"), "TARGETED_TEST_REQUIRED");
     git_run(&repo, &["checkout", "--", "Cargo.toml"]);
 
-    // 4. Quarantined oracle exclusion: add custom exact-contract oracle for src/billing.rs,
-    //    confirm WRITE_ZERO_TESTS, then auto-quarantine on clean HEAD -> MUST revert to TARGETED_TEST_REQUIRED!
+    let (c3b, v3b, _) = praxis_cmd(&repo, &home, &["test-plan", "--files", "README.md"]);
+    assert_eq!(c3b, 0);
+    assert_eq!(jstr(&v3b, "verdict"), "NO_TESTS_NEEDED");
+    assert!(!jstr(&v3b, "reason").is_empty());
+
+    // 4. Quarantined check exclusion: add custom check for src/billing.rs,
+    //    auto-quarantine on clean HEAD -> MUST be excluded from matching_oracles!
     assert_eq!(praxis_cmd(&repo, &home, &["init"]).0, 0);
     let custom_orc_path = td.path().join("custom_orc.json");
     fs::write(
         &custom_orc_path,
-        r#"{"id":"orc_billing_contract","kind":"builtin_invariant","state":"active","summary":"Exact billing contract check","match":{"languages":["rust"],"path_globs":["src/billing.rs"],"risk_tiers":["R0","R1","R2"]},"spec":{"probe_type":"cargo_zero_deps","manifest":"missing_fixture_manifest.toml","exact_contract_cover":true}}"#,
+        r#"{"id":"orc_billing_contract","kind":"builtin_invariant","state":"active","summary":"Billing contract check","match":{"languages":["rust"],"path_globs":["src/billing.rs"],"risk_tiers":["R0","R1","R2"]},"spec":{"probe_type":"cargo_zero_deps","manifest":"missing_fixture_manifest.toml"}}"#,
     )
     .unwrap();
     assert_eq!(
@@ -2292,7 +2304,14 @@ fn round3b_test_plan_anti_erosion_lock_verdicts_and_quarantine_exclusion() {
         0
     );
     let (_, v_exact, _) = praxis_cmd(&repo, &home, &["test-plan", "--files", "src/billing.rs"]);
-    assert_eq!(jstr(&v_exact, "verdict"), "WRITE_ZERO_TESTS");
+    assert_eq!(jstr(&v_exact, "verdict"), "TARGETED_TEST_REQUIRED");
+    assert!(v_exact
+        .get("matching_oracles")
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|id| id.as_str() == Some("orc_billing_contract")));
 
     // Failing on clean HEAD with --clean-head-check --record auto-quarantines `orc_billing_contract`
     let (cq, vq, _) = praxis_cmd(
@@ -2311,7 +2330,7 @@ fn round3b_test_plan_anti_erosion_lock_verdicts_and_quarantine_exclusion() {
     assert!(jbool(&vq, "quarantined"));
     assert_eq!(jstr(&vq, "oracle_state"), "quarantined_oracle");
 
-    // Now test-plan MUST exclude the quarantined oracle and refuse WRITE_ZERO_TESTS!
+    // Now test-plan MUST exclude the quarantined check!
     let (c_after_q, v_after_q, _) =
         praxis_cmd(&repo, &home, &["test-plan", "--files", "src/billing.rs"]);
     assert_eq!(c_after_q, 0);
@@ -2327,7 +2346,8 @@ fn round3b_test_plan_anti_erosion_lock_verdicts_and_quarantine_exclusion() {
         "quarantined_oracle MUST be excluded from test-plan matching_oracles"
     );
 
-    // 5. Fresh 0-survivor killed > 0 Probatio proof -> `WRITE_ZERO_TESTS` (live CLI via `.probatio/`)
+    // 5. Fresh 0-survivor killed > 0 Probatio proof covering src/billing.rs -> `NO_TESTS_NEEDED`,
+    //    while an uncovered file (`src/store.rs`) stays `TARGETED_TEST_REQUIRED` (Finding 3)!
     let prob_res = repo.join(".probatio/run/results");
     fs::create_dir_all(&prob_res).unwrap();
     fs::write(
@@ -2338,7 +2358,7 @@ fn round3b_test_plan_anti_erosion_lock_verdicts_and_quarantine_exclusion() {
     for i in 1..=3 {
         fs::write(
             prob_res.join(format!("m{i}.json")),
-            r#"{"outcome":"killed"}"#,
+            r#"{"outcome":"killed","file":"src/billing.rs"}"#,
         )
         .unwrap();
     }
@@ -2349,10 +2369,13 @@ fn round3b_test_plan_anti_erosion_lock_verdicts_and_quarantine_exclusion() {
     assert_eq!(cp_ok, 0);
     assert_eq!(
         jstr(&vp_ok, "verdict"),
-        "WRITE_ZERO_TESTS",
-        "fresh 0-survivor killed>0 Probatio proof must allow WRITE_ZERO_TESTS: {vp_ok}"
+        "NO_TESTS_NEEDED",
+        "fresh 0-survivor killed>0 Probatio proof covering file must allow NO_TESTS_NEEDED: {vp_ok}"
     );
     assert!(ju64(&vp_ok, "redundant_tests_avoided") >= 1);
+    let (cp_unc, vp_unc, _) = praxis_cmd(&repo, &home, &["test-plan", "--files", "src/store.rs"]);
+    assert_eq!(cp_unc, 0);
+    assert_eq!(jstr(&vp_unc, "verdict"), "TARGETED_TEST_REQUIRED");
 
     // 6. Probatio with an uncovered survivor -> `TARGETED_TEST_REQUIRED` naming the exact survivor location
     fs::write(
@@ -2383,6 +2406,7 @@ fn round3b_test_plan_anti_erosion_lock_verdicts_and_quarantine_exclusion() {
                 total: killed.max(3),
                 complete: true,
                 survivor_locations: Vec::new(),
+                covered_files: vec!["src/billing.rs".into()],
             }),
             ..Default::default()
         };
@@ -2394,6 +2418,7 @@ fn round3b_test_plan_anti_erosion_lock_verdicts_and_quarantine_exclusion() {
             suite: Some(&suite),
             oracles: &orcs,
             diff_override: Some(""),
+            caller_risk_tier: None,
         };
         let res = compute_test_plan(&req).unwrap();
         assert_eq!(

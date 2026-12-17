@@ -5,23 +5,22 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::{
-    adapters_suite as suite, constitution as con, doctor, extract_standalone as ext, git_util,
-    oracle, path_norm, replay,
+    adapters_suite as suite, constitution as con, extract_standalone as ext, git_util, oracle,
+    path_norm, replay,
     schema::{
-        Episode, ErrorCode, Lesson, LessonState, OraclePack, OracleState,
-        PendingDistillationCluster, PraxisError, RiskTier, StoreState, Tombstone, WalRecord,
+        ErrorCode, Lesson, OraclePack, OracleState, PraxisError, RiskTier, StoreState, WalRecord,
     },
     select, store, test_plan,
     velum::{
         crypto::sha256_hex,
         fence::fence_stored_data,
-        json::JsonValue::{self, Array, Bool, Int, Null, Object, Str},
+        json::JsonValue::{self, Array, Bool, Null, Object, Str},
         mcp::{Access, ErrorClass, ToolResult},
         privacy::{redact, PrivacyMode},
     },
 };
 
-use super::mcp_write;
+use super::{mcp_lessons, mcp_validate, mcp_write};
 
 pub(super) const MAX_READ_BYTES: u64 = 16 * 1024 * 1024;
 pub(super) type TRes = Result<ToolResult, ToolResult>;
@@ -182,6 +181,7 @@ impl Ctx {
     }
 }
 
+#[cfg(not(windows))]
 pub(super) fn is_win_abs(raw: &str) -> bool {
     let b = raw.as_bytes();
     raw.starts_with('\\')
@@ -212,6 +212,9 @@ pub(super) fn read_confined(root: &Path, raw: &str) -> Result<String, PraxisErro
 }
 
 pub(super) fn dispatch_tool(p: &StorePaths, ac: Access, n: &str, a: &JsonValue) -> ToolResult {
+    if let Err(e) = mcp_validate::validate_args(n, a) {
+        return e;
+    }
     let rw = |f: fn(&StorePaths, &JsonValue) -> TRes| -> TRes {
         if ac == Access::ReadOnly {
             return Err(ToolResult::err(
@@ -225,8 +228,10 @@ pub(super) fn dispatch_tool(p: &StorePaths, ac: Access, n: &str, a: &JsonValue) 
         "praxis_select" => do_select(p, a),
         "praxis_ingest" => rw(mcp_write::do_ingest),
         "praxis_test_plan" => do_test_plan(p, a),
-        "praxis_inspect" => do_inspect(p, a),
+        "praxis_inspect" => mcp_lessons::do_inspect(p, a),
         "praxis_oracle" => do_oracle(p, ac, a),
+        "praxis_candidates_import" => rw(mcp_lessons::do_candidates_import),
+        "praxis_reject" => rw(mcp_lessons::do_reject),
         "praxis_distill" => rw(mcp_write::do_distill),
         "praxis_evaluate" => rw(mcp_write::do_evaluate),
         "praxis_replay" => do_replay(p, a),
@@ -276,6 +281,10 @@ fn do_test_plan(paths: &StorePaths, a: &JsonValue) -> TRes {
     let (r, orcs) = (c.rp()?, c.oracles());
     let sn = Ctx::suite_of(r);
     let base_ref = astr(a, "base_ref").unwrap_or("HEAD");
+    let caller_rt = astr(a, "risk_tier")
+        .map(RiskTier::parse)
+        .transpose()
+        .map_err(pe)?;
     let diff_override = a.get("diff").and_then(JsonValue::as_str).or_else(|| {
         let no_h = git_util::repo_root(r).is_none()
             || (base_ref == "HEAD" && git_util::head_commit_hash(r).is_none());
@@ -288,83 +297,9 @@ fn do_test_plan(paths: &StorePaths, a: &JsonValue) -> TRes {
         suite: Some(&sn),
         oracles: &orcs,
         diff_override,
+        caller_risk_tier: caller_rt,
     };
     fenced_ok(test_plan::compute_test_plan(&req).map_err(pe)?.to_json())
-}
-
-fn do_inspect(paths: &StorePaths, a: &JsonValue) -> TRes {
-    let sec = astr(a, "section").unwrap_or("all");
-    if sec == "doctor" {
-        let (r, p, g) = paths.resolve();
-        let r = r.ok_or_else(|| inv("no repo_root"))?;
-        let p = p.ok_or_else(|| inv("no project store dir"))?;
-        return fenced_ok(doctor::run_doctor(&r, g.as_deref(), &p));
-    }
-    let c = Ctx::load(paths)?;
-    let sf = astr(a, "state")
-        .map(LessonState::parse)
-        .transpose()
-        .map_err(pe)?;
-    let (v, loc, os) = (&c.view, &c.view.local, c.oracles());
-    if let Some(id) = astr(a, "id") {
-        let ls = c.lessons();
-        if let Some(x) = ls.iter().find(|x| x.id == id) {
-            return fenced_ok(JsonValue::object(vec![("lesson", x.to_json())]));
-        }
-        if let Some(x) = os.iter().find(|x| x.id == id) {
-            return fenced_ok(JsonValue::object(vec![("oracle", x.to_json())]));
-        }
-        if let Some(x) = loc.episodes.iter().find(|x| x.id == id) {
-            return fenced_ok(JsonValue::object(vec![("episode", x.to_json())]));
-        }
-        return Err(ToolResult::err(ErrorClass::NotFound, format!("id '{id}'")));
-    }
-    let ls: Vec<_> = c
-        .lessons()
-        .into_iter()
-        .filter(|l| sf.is_none_or(|s| l.state == s))
-        .collect();
-    let sv: u64 = loc
-        .episodes
-        .iter()
-        .map(|e| u64::from(e.signals.redundant_tests_avoided))
-        .sum();
-    let stats = JsonValue::object(vec![
-        ("local_exists", Bool(v.local_exists)),
-        ("global_exists", Bool(v.global_exists)),
-        ("episodes", Int(loc.episodes.len() as i64)),
-        ("lessons", Int(ls.len() as i64)),
-        ("oracles", Int(os.len() as i64)),
-        ("tombstones", Int(loc.tombstones.len() as i64)),
-        ("pending_clusters", Int(loc.pending_clusters.len() as i64)),
-        ("redundant_tests_avoided", Int(sv as i64)),
-        ("state_hash", js(loc.state_hash())),
-    ]);
-    let mut o = JsonValue::object(vec![("stats", stats)]);
-    let all = sec == "all";
-    if all || sec == "lessons" {
-        o.set_key("lessons", jmap(&ls, Lesson::to_json));
-    }
-    if all || sec == "tombstones" {
-        o.set_key(
-            "tombstones",
-            jmap(loc.tombstones.values(), Tombstone::to_json),
-        );
-    }
-    if all || sec == "clusters" {
-        let cs = jmap(
-            loc.pending_clusters.values(),
-            PendingDistillationCluster::to_json,
-        );
-        o.set_key("pending_clusters", cs);
-    }
-    if sec == "oracles" {
-        o.set_key("oracles", jmap(&os, OraclePack::to_json));
-    }
-    if sec == "episodes" {
-        o.set_key("episodes", jmap(&loc.episodes, Episode::to_json));
-    }
-    fenced_ok(o)
 }
 
 fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {

@@ -8,7 +8,8 @@ use std::thread;
 
 use praxis::extract_standalone as ext;
 use praxis::git_util;
-use praxis::path_norm::normalize_posix_rel;
+use praxis::path_norm::normalize_repo_rel;
+use praxis::receipts;
 use praxis::schema::{Episode, FailureClass};
 use praxis::velum::json::JsonValue::{self, Array, Bool, Int, Str};
 
@@ -294,13 +295,16 @@ pub fn run_streaming(
 }
 
 pub fn cmd_run(ctx: &EnvCtx, o: &Opts, mode: OutputMode) -> Res<(i32, JsonValue)> {
-    let (lc, st0) = (ctx.const_ro()?, ctx.local_ro()?);
+    let lc = ctx.const_ro()?;
     let files: Vec<String> = if o.files.is_empty() {
         ctx.git_root
             .as_deref()
             .map_or_else(Vec::new, |r| git_util::touched_files_since(r, "HEAD"))
     } else {
-        o.files.iter().map(|f| normalize_posix_rel(f)).collect()
+        o.files
+            .iter()
+            .map(|f| normalize_repo_rel(Some(&ctx.root), f))
+            .collect()
     };
     let (live_out, live_err): (Option<LiveSink>, Option<LiveSink>) = if mode == OutputMode::Human {
         (Some(Box::new(io::stdout())), Some(Box::new(io::stderr())))
@@ -318,7 +322,7 @@ pub fn cmd_run(ctx: &EnvCtx, o: &Opts, mode: OutputMode) -> Res<(i32, JsonValue)
         touched_files: files,
         ..Default::default()
     };
-    fill_ep(ctx, &mut ep, st0.next_seq);
+    fill_ep(ctx, &mut ep, 0);
     if let Some(v) = o.host.clone() {
         ep.host = v;
     }
@@ -355,7 +359,8 @@ pub fn cmd_run(ctx: &EnvCtx, o: &Opts, mode: OutputMode) -> Res<(i32, JsonValue)
     } else if runner == ext::TestRunner::Unknown && ep.signals.suppressions_added == 0 {
         ep.signals.gen1_pass = true;
     }
-    let (hit, _) = persist_ep(ctx, &lc.constitution, &ep, false)?;
+    receipts::attach(&mut ep, ctx.git_root.as_deref(), Some(&ctx.project_dir));
+    let (hit, _) = persist_ep(ctx, &lc.constitution, &mut ep, false)?;
     let cmd_json = Array(o.cmd.iter().cloned().map(Str).collect());
     let out_preview = preview_tail_safe(&res.stdout, JSON_PREVIEW_BYTES);
     let err_preview = preview_tail_safe(&res.stderr, JSON_PREVIEW_BYTES);

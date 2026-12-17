@@ -406,27 +406,22 @@ To directly reduce redundant test-building across tasks and repositories, `praxi
 3. **Coverage & Survivor Check:**
    - If `Chisel` + `Probatio` receipts are fresh for the current tree: inspect `diff_impact` coverage and `mutate_diff` survivors.
    - If standalone (no `Chisel`/`Probatio`): check whether touched files have existing mapped tests + matching `OraclePack`s and whether diff touches public signatures or new control-flow branches.
-4. **Deterministic Policy Output (Anti-Erosion Hard Lock):**
-   - `WRITE_ZERO_TESTS` (**Hard Precondition**): Allowed **ONLY** when fresh `Probatio` mutation proof confirms `0` survivors on every changed line OR an explicit matching `OraclePack` directly verifies the exact touched contract/invariant. **In Standalone Mode without `Probatio` or an exact matching `OraclePack`, `WRITE_ZERO_TESTS` MUST NEVER be emitted** — mere test execution/existence is not assertion proof and would cause silent test erosion under autonomous RSI.
-   - `REUSE_ORACLE`: Matching `OraclePack` ID(s) cover the risk pattern (e.g., `#153`, zero-deps, NTFS path checks). **Instruction to builder: invoke the listed `OraclePack`(s) instead of writing bespoke boilerplate tests.**
-   - `TARGETED_TEST_REQUIRED`: Lists exact uncovered `file:line` survivors (Suite Mode) or exact changed public/branch hunks (Standalone Mode) requiring minimal surgical assertions (plus `Trammel` `PRE_FIX_RED → POST_FIX_GREEN` if fixing a bug).
-5. **Measured Savings:** Every `ingest` records `new_tests_written` and `redundant_tests_avoided` (count of changed files/hunks cleared via `WRITE_ZERO_TESTS` or `REUSE_ORACLE`).
+4. **Deterministic Test Policy:**
+   - `NO_TESTS_NEEDED`: Emitted **ONLY** when no code files were changed (docs, license, changelog), when a code diff changes only comments/whitespace, or when a fresh clean-HEAD `Probatio` run reports 0 survivors and its `covered_files` covers every changed code file. Always includes `reason`.
+   - `TARGETED_TEST_REQUIRED`: Emitted for every other code change (including `Cargo.toml` edits), listing exact uncovered `file:line` targets or survivors. `REUSE_ORACLE` is not emitted; `risk_tier` is never lowered below the caller's tier.
+5. **Measured Savings:** Every `ingest` records `new_tests_written` and `redundant_tests_avoided`.
 
 ---
 
-## 6. Sub-Agent Selection, CLI Contract & MCP Server (`praxis-mcp`)
+## 6. Task Selection, CLI Contract & MCP Server (`praxis-mcp`)
 
-### 6.1 Deterministic Sub-Agent Selection (`praxis select`)
-Called by main agents (or `Mem-Harness` `SessionStart`/`SubagentStart`) before dispatching work:
+### 6.1 Deterministic Selection (`praxis select`)
+Called before starting work:
 - **Inputs:** `--files <csv>`, `--role <role>`, `--risk-tier R0|R1|R2`, `--model-id <id>`, `--provider <provider>`, `--task <summary>`, `--budget-bytes 2400`, `--include-canary true|false`, `--json`.
-- **Ranking Formula (pure deterministic, < 5ms):**
-  - Filter out `observed`, `candidate`, `stale_anchor`, `reverted`, `tombstoned`, `pruned`, `graduated` (graduated lessons surface strictly as `OraclePack` IDs, never prose!), any repo-scoped lesson whose non-empty `anchor_files[]` are all missing in `HEAD`, and any `model_heuristic` already pruned for the active `model_id`.
-  - Filter out any lesson whose `do_not_use_for` tokens match the task/files (`negative-trigger exclusion`).
-  - Score remaining `ratified` lessons:
-    $$\text{score}(L) = \left(3.0 \cdot \text{glob\_match} + 2.0 \cdot \text{error\_key\_match} + 1.5 \cdot \text{lang\_match} + 1.0 \cdot \text{use\_for\_bm25}\right) \times \left(1.0 + \text{clamp}(\text{model\_or\_global\_lift}, -0.5, 1.0)\right) \times \text{risk\_weight}$$
-  - Select up to `max_lessons` (`5`) + at most `1` matching `canary` lesson (respecting deterministic `seq % 2` treatment/control arm) + up to `max_oracles` (`3`) `active` (non-`quarantined_oracle`) `OraclePack`s, strictly bounded by `max_brief_bytes` (`2400` bytes).
-  - Emit `<stored-data>` fenced compact summary + pass-by-reference IDs (`id@sha256-c1:...`) + explicit model provenance tags (`[validated_on: ...]` / `[cross_model_unverified: from <model_id>]` so the active model never mistakes prior models' work as its own) + generated `episode_token` (`ep_<uuidv7>`) + `canary_arm` + `test_policy` verdict.
-  - **Zero disk writes on `select`** (`#153` compliant; attribution binds when `ingest` records the `episode_token` + `injected_lessons`).
+- **Ranking & Latency (pure deterministic; in-memory scoring < 10 ms for 50 lessons, end-to-end CLI/MCP latency depends on git diff and process startup — typically 20–350 ms):**
+  - Only lessons where `Lesson::is_active()` holds (`state == "ratified"` with a valid `activation` bound to current text) appear in `lessons`. Unverified candidates (`candidate`, `observed`, `canary`, or unactivated `ratified`) appear in `candidates` with their source provenance. Rejected (`tombstoned`), reverted, stale, and pruned lessons are excluded.
+  - When both `lessons` and `candidates` are empty, `why_empty` explains what was read and what command populates candidates; when `lessons`, `candidates`, and `oracles` are all empty, `brief_fenced` is `""` (`brief_bytes: 0`).
+  - **Zero disk writes on `select`** (strict read-only).
 
 ### 6.2 CLI Surface (`praxis`)
 Every command outputs one strict JSON object on stdout (`--human` for readable formatting). Exit codes: `0` = ok, `1` = gate failed / tamper / mismatch / revert triggered, `2` = usage / I/O / corrupt store error.

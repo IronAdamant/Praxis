@@ -103,6 +103,55 @@ fn refuse(m: impl Into<String>) -> PraxisError {
     PraxisError::new(ErrorCode::GateFailed, m)
 }
 
+/// Environment variables set inside an agent's shell by host tools (Claude Code, Antigravity,
+/// Mem-Harness, Codex, Grok). `praxis approve` refuses to run when any of these are set.
+pub fn agent_env_blocker<'a, I>(vars: I) -> Option<String>
+where
+    I: IntoIterator<Item = (&'a str, &'a str)>,
+{
+    const EXACT: &[&str] = &[
+        "CLAUDECODE",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_PID",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "MEM_HARNESS_AGENT_ID",
+        "MEM_HARNESS_SESSION_ID",
+        "AGY_SESSION_ID",
+        "CODEX_SESSION_ID",
+        "GROK_SESSION_ID",
+    ];
+    const PREFIXES: &[&str] = &["ANTIGRAVITY_", "CLAUDE_CODE_"];
+    for (k, v) in vars {
+        let vt = v.trim();
+        if vt.is_empty() {
+            continue;
+        }
+        if k == "MEM_HARNESS" && vt == "1" {
+            return Some(k.into());
+        }
+        if EXACT.iter().any(|e| k.eq_ignore_ascii_case(e))
+            || PREFIXES
+                .iter()
+                .any(|p| k.len() >= p.len() && k[..p.len()].eq_ignore_ascii_case(p))
+        {
+            return Some(k.into());
+        }
+    }
+    None
+}
+
+/// Check the current process environment for host agent session variables.
+pub fn check_not_agent_env() -> Result<(), PraxisError> {
+    let pairs: Vec<(String, String)> = std::env::vars().collect();
+    if let Some(k) = agent_env_blocker(pairs.iter().map(|(k, v)| (k.as_str(), v.as_str()))) {
+        return Err(refuse(format!(
+            "approve refused: host agent session variable '{k}' is set; run `praxis approve` \
+             from your own terminal outside an agent session"
+        )));
+    }
+    Ok(())
+}
+
 /// A person's approval: shows the lesson, asks for the code back, and returns the record to
 /// append. Refuses without an interactive terminal, on a wrong code, and for a lesson that was
 /// refused for good or switched off.

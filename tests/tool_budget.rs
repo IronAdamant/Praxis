@@ -25,6 +25,8 @@ const CORE_TOOLS: &[&str] = &[
     "praxis_test_plan",
     "praxis_inspect",
     "praxis_oracle",
+    "praxis_candidates_import",
+    "praxis_reject",
 ];
 const LIFECYCLE_TOOLS: &[&str] = &["praxis_distill", "praxis_evaluate"];
 const ADMIN_TOOLS: &[&str] = &["praxis_replay"];
@@ -37,6 +39,8 @@ const READONLY_TOOLS: &[&str] = &[
 const WRITE_TOOLS: &[&str] = &[
     "praxis_ingest",
     "praxis_oracle",
+    "praxis_candidates_import",
+    "praxis_reject",
     "praxis_distill",
     "praxis_evaluate",
 ];
@@ -186,12 +190,12 @@ fn wire_budgets_catalog_and_instructions_inprocess_and_subprocess() {
     expected_all.extend_from_slice(CORE_TOOLS);
     expected_all.extend_from_slice(LIFECYCLE_TOOLS);
     expected_all.extend_from_slice(ADMIN_TOOLS);
-    assert_eq!(expected_all.len(), 8);
+    assert_eq!(expected_all.len(), 10);
     assert_eq!(TOOL_NAMES, expected_all.as_slice());
 
     // 1. In-process standalone checks
     let mut srv = PraxisMcpServer::new(Some(repo.clone()), Access::ReadWrite)
-        .with_store_dirs(None, Some(home.clone()))
+        .with_store_dirs(Some(repo.join(".praxis")), Some(home.clone()))
         .with_env(None, None, "", false);
 
     let list_raw = srv.handle_line(LIST_REQ).expect("tools/list response");
@@ -221,7 +225,7 @@ fn wire_budgets_catalog_and_instructions_inprocess_and_subprocess() {
 
     // 2. In-process MEM_HARNESS=1 checks
     let mut mh_srv = PraxisMcpServer::new(Some(repo.clone()), Access::ReadWrite)
-        .with_store_dirs(None, Some(home.clone()))
+        .with_store_dirs(Some(repo.join(".praxis")), Some(home.clone()))
         .with_env(None, None, "praxis_", true);
     let mh_init = mh_srv.handle_line(INIT_REQ).expect("mh initialize");
     let mh_instr = extract_instructions(&mh_init);
@@ -378,7 +382,7 @@ fn env_group_filtering_and_safe_core_fallback_inprocess_and_subprocess() {
     // In-process checks across groups, individual tools, core protection, and malformed input
     let check_inproc = |tools: Option<&str>, disable: Option<&str>| -> (Vec<String>, String) {
         let mut s = PraxisMcpServer::new(Some(repo.clone()), Access::ReadWrite)
-            .with_store_dirs(None, Some(home.clone()))
+            .with_store_dirs(Some(repo.join(".praxis")), Some(home.clone()))
             .with_env(tools, disable, "", false);
         let init = extract_instructions(&s.handle_line(INIT_REQ).unwrap());
         let names = extract_tool_names(&s.handle_line(LIST_REQ).unwrap());
@@ -386,21 +390,21 @@ fn env_group_filtering_and_safe_core_fallback_inprocess_and_subprocess() {
     };
 
     let (names, init) = check_inproc(None, Some("lifecycle"));
-    assert_eq!(names.len(), 6);
+    assert_eq!(names.len(), 8);
     assert!(names.contains(&"praxis_replay".to_string()));
     assert!(!names.contains(&"praxis_distill".to_string()));
     assert!(!names.contains(&"praxis_evaluate".to_string()));
     assert!(!init.contains("NOTICE:"));
 
     let (names, init) = check_inproc(Some("admin"), None);
-    assert_eq!(names.len(), 6);
+    assert_eq!(names.len(), 8);
     assert!(names.contains(&"praxis_select".to_string()));
     assert!(names.contains(&"praxis_replay".to_string()));
     assert!(!names.contains(&"praxis_distill".to_string()));
     assert!(!init.contains("NOTICE:"));
 
     let (names, init) = check_inproc(Some("core,lifecycle,admin"), Some("praxis_evaluate"));
-    assert_eq!(names.len(), 7);
+    assert_eq!(names.len(), 9);
     assert!(names.contains(&"praxis_distill".to_string()));
     assert!(!names.contains(&"praxis_evaluate".to_string()));
     assert!(!init.contains("NOTICE:"));
@@ -428,7 +432,7 @@ fn env_group_filtering_and_safe_core_fallback_inprocess_and_subprocess() {
     cmd_dis.env("PRAXIS_DISABLE", "admin");
     let out_dis = run_batch(cmd_dis, &[INIT_REQ, LIST_REQ]);
     let dis_names = extract_tool_names(&out_dis[1]);
-    assert_eq!(dis_names.len(), 7);
+    assert_eq!(dis_names.len(), 9);
     assert!(!dis_names.contains(&"praxis_replay".to_string()));
     assert!(dis_names.contains(&"praxis_distill".to_string()));
     assert!(!extract_instructions(&out_dis[0]).contains("NOTICE:"));
@@ -460,7 +464,7 @@ fn read_only_mode_filters_write_tools_and_denies_writes_with_32003() {
 
     // 1. In-process Access::ReadOnly
     let mut ro = PraxisMcpServer::new(Some(repo.clone()), Access::ReadOnly)
-        .with_store_dirs(None, Some(home.clone()))
+        .with_store_dirs(Some(repo.join(".praxis")), Some(home.clone()))
         .with_env(None, None, "", false);
     let ro_names = extract_tool_names(&ro.handle_line(LIST_REQ).unwrap());
     assert_eq!(ro_names, READONLY_TOOLS);
@@ -522,7 +526,7 @@ fn live_agents_md_and_gemini_md_reload_emits_list_changed_inprocess_and_subproce
 
     // 1. In-process live reload
     let mut srv = PraxisMcpServer::new(Some(repo.clone()), Access::ReadWrite)
-        .with_store_dirs(None, Some(home.clone()))
+        .with_store_dirs(Some(repo.join(".praxis")), Some(home.clone()))
         .with_env(None, None, "", false);
     let serve_one = |s: &mut PraxisMcpServer| -> Vec<String> {
         let mut out = Vec::new();
@@ -535,7 +539,7 @@ fn live_agents_md_and_gemini_md_reload_emits_list_changed_inprocess_and_subproce
             .map(Into::into)
             .collect()
     };
-    assert_eq!(extract_tool_names(&serve_one(&mut srv)[0]).len(), 8);
+    assert_eq!(extract_tool_names(&serve_one(&mut srv)[0]).len(), 10);
 
     fs::write(
         repo.join("GEMINI.md"),
@@ -546,7 +550,7 @@ fn live_agents_md_and_gemini_md_reload_emits_list_changed_inprocess_and_subproce
     assert_eq!(g_out.len(), 2, "expected list_changed + tools/list");
     assert_eq!(g_out[0], LIST_CHANGED);
     let g_names = extract_tool_names(&g_out[1]);
-    assert_eq!(g_names.len(), 7);
+    assert_eq!(g_names.len(), 9);
     assert!(!g_names.contains(&"praxis_replay".to_string()));
 
     // AGENTS.md takes precedence over GEMINI.md
@@ -559,7 +563,7 @@ fn live_agents_md_and_gemini_md_reload_emits_list_changed_inprocess_and_subproce
     assert_eq!(a_out.len(), 2);
     assert_eq!(a_out[0], LIST_CHANGED);
     let a_names = extract_tool_names(&a_out[1]);
-    assert_eq!(a_names.len(), 6);
+    assert_eq!(a_names.len(), 8);
     assert!(a_names.contains(&"praxis_replay".to_string()));
     assert!(!a_names.contains(&"praxis_distill".to_string()));
 
@@ -573,7 +577,7 @@ fn live_agents_md_and_gemini_md_reload_emits_list_changed_inprocess_and_subproce
     assert!(init_resp.contains("\"listChanged\":true"));
 
     mcp.send_line(LIST_REQ);
-    assert_eq!(extract_tool_names(&mcp.read_line()).len(), 8);
+    assert_eq!(extract_tool_names(&mcp.read_line()).len(), 10);
 
     // Add GEMINI.md fallback while server is running
     fs::write(
@@ -586,7 +590,7 @@ fn live_agents_md_and_gemini_md_reload_emits_list_changed_inprocess_and_subproce
     let list1 = mcp.read_line();
     assert_eq!(notif1, LIST_CHANGED);
     let names1 = extract_tool_names(&list1);
-    assert_eq!(names1.len(), 7);
+    assert_eq!(names1.len(), 9);
     assert!(!names1.contains(&"praxis_replay".to_string()));
 
     // No change on disk -> no spurious notification
@@ -605,7 +609,7 @@ fn live_agents_md_and_gemini_md_reload_emits_list_changed_inprocess_and_subproce
     let list2 = mcp.read_line();
     assert_eq!(notif2, LIST_CHANGED);
     let names2 = extract_tool_names(&list2);
-    assert_eq!(names2.len(), 6);
+    assert_eq!(names2.len(), 8);
     assert!(names2.contains(&"praxis_replay".to_string()));
     assert!(!names2.contains(&"praxis_distill".to_string()));
 
@@ -619,7 +623,7 @@ fn live_agents_md_and_gemini_md_reload_emits_list_changed_inprocess_and_subproce
     let notif3 = mcp.read_line();
     let list3 = mcp.read_line();
     assert_eq!(notif3, LIST_CHANGED);
-    assert_eq!(extract_tool_names(&list3).len(), 7);
+    assert_eq!(extract_tool_names(&list3).len(), 9);
 
     fs::write(
         repo.join("AGENTS.md"),
@@ -631,7 +635,7 @@ fn live_agents_md_and_gemini_md_reload_emits_list_changed_inprocess_and_subproce
     let list4 = mcp.read_line();
     assert_eq!(notif4, LIST_CHANGED);
     let names4 = extract_tool_names(&list4);
-    assert_eq!(names4.len(), 6);
+    assert_eq!(names4.len(), 8);
     assert!(names4.contains(&"praxis_replay".to_string()));
     assert!(!names4.contains(&"praxis_distill".to_string()));
 

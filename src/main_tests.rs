@@ -129,8 +129,18 @@ fn cli_end_to_end_readonly_lifecycle_and_constitution() {
     let tok = format!("ghp_{}", "A1b2".repeat(9));
     let bs = format!(r#"{{"id":"orc_sec","summary":"leak {tok}","spec":{{}}}}"#);
     let bo = w("ob.json", &bs);
-    let o1 = r("oracle export --id orc_probatio_fault_pack_00000005").0;
-    let o2 = r("oracle run --id orc_path_confinement_probe_00000004 --record").0;
+    fs::write(
+        repo.join("Cargo.toml"),
+        "[package]\nname = \"t\"\nversion = \"0.1.0\"\n[dependencies]\n",
+    )
+    .unwrap();
+    fs::write(
+        repo.join("Cargo.lock"),
+        "version = 3\n[[package]]\nname = \"t\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let o1 = r("oracle export --id orc_cargo_zero_deps_00000002").0;
+    let o2 = r("oracle run --id orc_cargo_zero_deps_00000002 --record").0;
     let o3 = r(&format!("oracle add --file {op}")).0;
     let o4 = r("oracle run --id orc_c1").0;
     let (osc, osv) = r(&format!("oracle add --file {bo}"));

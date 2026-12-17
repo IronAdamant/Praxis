@@ -1,4 +1,4 @@
-//! Tool catalog, compact schemas, env/file group filtering, and `AGENTS.md`/`GEMINI.md` fingerprinting.
+//! Tool catalog, plain-word schemas, env/file group filtering, and `AGENTS.md`/`GEMINI.md` fingerprinting.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,21 +17,25 @@ pub const TOOL_NAMES: &[&str] = &[
     "praxis_test_plan",
     "praxis_inspect",
     "praxis_oracle",
+    "praxis_candidates_import",
+    "praxis_reject",
     "praxis_distill",
     "praxis_evaluate",
     "praxis_replay",
 ];
 
-// Format: name|short|group|title|read_only(1/0)|description|schema_dsl
+// Format: name|short|group|title|read_only(1/0)|description|param:type=desc; ...
 const TOOLS_SPEC: &str = "\
-praxis_select|select|core|Select|1|Select budgeted lessons, oracles & test policy|files:[s] role:s risk_tier:e(R0|R1|R2) model_id:s provider:s task:s error_keys:[s] budget_bytes:i include_canary:b\n\
-praxis_ingest|ingest|core|Ingest|0|Record episode outcome & immediate revert checks|episode:o episode_token:s role:s agent_id:s host:s provider:s model_id:s canary_arm:e(treatment|control|none) risk_tier:e(R0|R1|R2) files:[s] injected_lessons:a injected_oracles:[s] signals:o failure_signatures:a from_siblings:b from_log:s terminated_abnormally:b shadow:b\n\
-praxis_test_plan|test_plan|core|Test Plan|1|Compute survivor-driven minimal testing directive|base_ref:s files:[s] diff:s\n\
-praxis_inspect|inspect|core|Inspect|1|Inspect lessons, canaries, lift, tombstones & stats|state:s id:s section:s\n\
-praxis_oracle|oracle|core|Oracle|0|List, run, export, or add reusable OraclePacks|*action:e(list|run|export|add) id:s files:[s] risk_tier:e(R0|R1|R2) clean_head_check:b record:b pack:o\n\
-praxis_distill|distill|lifecycle|Distill|0|Cluster failures or submit typed candidate lessons|dry_run:b from_siblings:b draft:o\n\
-praxis_evaluate|evaluate|lifecycle|Evaluate|0|Run 5-gate canary promotion, pruning & graduation|dry_run:b cohort_size:i cohort_rationale:s\n\
-praxis_replay|replay|admin|Replay|1|Replay recorded episodes offline (zero mutation)|bundle:s bundle_path:s constitution_toml:s";
+praxis_select|select|core|Select|1|Pick active lessons, candidates, checks, and test policy for a task|files:[s]=Repo file paths for this task; role:s=Agent role name; risk_tier:e(R0|R1|R2)=Caller risk tier floor; model_id:s=Model identifier; provider:s=Model provider name; task:s=Short task description; error_keys:[s]=Normalized error keys; budget_bytes:i=Max brief byte size; include_canary:b=Include trial candidates\n\
+praxis_ingest|ingest|core|Ingest|0|Record an episode outcome, attach checked test receipts, and run revert checks|episode:o=Full episode object; episode_token:s=Token from praxis_select; role:s=Agent role name; agent_id:s=Agent identifier; host:s=Host name; provider:s=Model provider; model_id:s=Model identifier; canary_arm:e(treatment|control|none)=Trial group; risk_tier:e(R0|R1|R2)=Risk tier; files:[s]=Changed file paths; injected_lessons:a=Lesson IDs shown in brief; injected_oracles:[s]=Check IDs shown in brief; signals:o=Declared outcome signals; failure_signatures:a=Structured failure signatures; from_siblings:b=Read sibling tool stores; from_log:s=Repo log file path or inline test output; terminated_abnormally:b=Mark abnormal exit; shadow:b=Report reverts without applying\n\
+praxis_test_plan|test_plan|core|Test Plan|1|Decide whether targeted tests are needed for changed files|base_ref:s=Git base ref (default HEAD); files:[s]=Changed file paths; diff:s=Optional unified diff text; risk_tier:e(R0|R1|R2)=Caller risk tier floor\n\
+praxis_inspect|inspect|core|Inspect|1|Inspect lessons, candidates, paged episodes, rejections, checks, or doctor|state:s=Filter lessons by state; id:s=Look up one lesson, check, or episode ID; section:e(all|lessons|episodes|tombstones|clusters|oracles|checks|doctor)=Section to return; limit:i=Max episodes per page (default 20, max 100); offset:i=Episode page start offset\n\
+praxis_oracle|oracle|core|Checks|0|List, run, export, or add reusable repository checks|*action:e(list|run|export|add)=Operation to perform; id:s=Check ID; files:[s]=Match checks for these files; risk_tier:e(R0|R1|R2)=Risk tier filter; clean_head_check:b=Quarantine if check fails on clean HEAD; record:b=Persist run telemetry; pack:o=Check definition object for add\n\
+praxis_candidates_import|candidates_import|core|Import Candidates|0|Import candidate lessons from memory files, Relatum notes, or a markdown list|memory_dir:s=Repo-relative folder of memory markdown files; relatum_dir:s=Repo-relative Relatum .swarmnotes folder; markdown_file:s=Repo-relative markdown file with a list; heading:s=Section heading inside markdown_file; dry_run:b=Preview without writing to store\n\
+praxis_reject|reject|core|Reject Candidate|0|Permanently reject a candidate lesson so it is never offered or re-imported|*id:s=Lesson ID to reject; *reason:s=Why this lesson is wrong or unhelpful; agent_id:s=Caller agent ID for audit trail\n\
+praxis_distill|distill|lifecycle|Distill|0|Cluster repeated failures or submit a candidate lesson draft|dry_run:b=Preview without writing; from_siblings:b=Read failure notes from sibling stores; draft:o=Candidate lesson draft object\n\
+praxis_evaluate|evaluate|lifecycle|Evaluate|0|Evaluate trial lessons against checked test receipts and prune stale lessons|dry_run:b=Preview without writing; cohort_size:i=Minimum checked runs required; cohort_rationale:s=Note explaining cohort size\n\
+praxis_replay|replay|admin|Replay|1|Replay recorded episodes offline without changing the store|bundle:s=Inline JSONL replay bundle; bundle_path:s=Repo-relative JSONL bundle file; constitution_toml:s=Optional rules TOML override";
 
 #[derive(Debug, Clone, Copy)]
 pub(super) struct ToolMeta {
@@ -65,8 +69,9 @@ pub(super) fn tool_metas() -> Vec<ToolMeta> {
 pub(super) fn build_tool_spec(m: &ToolMeta) -> ToolSpec {
     let (mut props, mut req) = (Vec::new(), Vec::new());
     let ty_j = |s: &str| JsonValue::object(vec![("type", Str(s.into()))]);
-    for tok in m.dsl.split_whitespace() {
-        let (raw_k, ty) = tok.split_once(':').unwrap();
+    for tok in m.dsl.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        let (head, pdesc) = tok.split_once('=').unwrap_or((tok, ""));
+        let (raw_k, ty) = head.trim().split_once(':').unwrap();
         let key = match raw_k.strip_prefix('*') {
             Some(k) => {
                 req.push(Str(k.into()));
@@ -74,7 +79,7 @@ pub(super) fn build_tool_spec(m: &ToolMeta) -> ToolSpec {
             }
             None => raw_k,
         };
-        let val = match ty {
+        let mut val = match ty {
             "s" => ty_j("string"),
             "i" => ty_j("integer"),
             "b" => ty_j("boolean"),
@@ -90,11 +95,15 @@ pub(super) fn build_tool_spec(m: &ToolMeta) -> ToolSpec {
                 JsonValue::object(vec![("type", Str("string".into())), ("enum", Array(vs))])
             }
         };
+        if !pdesc.trim().is_empty() {
+            val.set_key("description", Str(pdesc.trim().into()));
+        }
         props.push((key, val));
     }
     let mut schema = JsonValue::object(vec![
         ("type", Str("object".into())),
         ("properties", JsonValue::object(props)),
+        ("additionalProperties", JsonValue::Bool(false)),
     ]);
     if !req.is_empty() {
         schema.set_key("required", Array(req));
@@ -302,35 +311,32 @@ mod tests {
     #[test]
     fn env_and_file_group_filtering_and_safe_fallbacks() {
         let (_, all) = resolve_config(None, None, None);
-        assert_eq!(all.tools.len(), 8);
+        assert_eq!(all.tools.len(), 10);
         assert!(all.notice.is_none());
 
-        // Group names & individual tool names (full and short)
         let (_, d1) = resolve_config(None, Some("lifecycle"), None);
-        assert_eq!(d1.tools.len(), 6);
+        assert_eq!(d1.tools.len(), 8);
         assert!(d1.tools.contains(&"praxis_replay") && !d1.tools.contains(&"praxis_distill"));
 
         let (_, d2) = resolve_config(None, Some("praxis_distill, replay"), None);
-        assert_eq!(d2.tools.len(), 6);
+        assert_eq!(d2.tools.len(), 8);
         assert!(d2.tools.contains(&"praxis_evaluate") && !d2.tools.contains(&"praxis_distill"));
         assert!(!d2.tools.contains(&"praxis_replay"));
 
         let (_, a1) = resolve_config(Some("admin"), None, None);
-        assert_eq!(a1.tools.len(), 6);
+        assert_eq!(a1.tools.len(), 8);
         assert!(a1.tools.contains(&"praxis_select") && a1.tools.contains(&"praxis_replay"));
 
         let (_, both) = resolve_config(Some("core,lifecycle,admin"), Some("evaluate"), None);
-        assert_eq!(both.tools.len(), 7);
+        assert_eq!(both.tools.len(), 9);
         assert!(both.tools.contains(&"praxis_distill") && !both.tools.contains(&"praxis_evaluate"));
 
-        // Core cannot be disabled; unknown tokens fall back safely to core only with notice
         for bad in ["core", "praxis_select", "select", "nonexistent"] {
             let (_, fb) = resolve_config(None, Some(bad), None);
-            assert_eq!(fb.tools.len(), 5, "bad={bad}");
+            assert_eq!(fb.tools.len(), 7, "bad={bad}");
             assert!(fb.notice.is_some(), "expected notice for {bad}");
         }
 
-        // AGENTS.md / GEMINI.md parsing, case insensitivity, malformed fallback
         let dir = std::env::temp_dir().join(format!("praxis-grp-{}", random_hex(6)));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -343,10 +349,9 @@ mod tests {
         let (fp_g, cfg_g) = resolve_config(None, None, Some(&dir));
         assert!(fp_g.path.as_ref().unwrap().ends_with("GEMINI.md"));
         assert!(fp_g.sha256.is_some());
-        assert_eq!(cfg_g.tools.len(), 7);
+        assert_eq!(cfg_g.tools.len(), 9);
         assert!(!cfg_g.tools.contains(&"praxis_replay"));
 
-        // AGENTS.md overrides GEMINI.md; malformed directive falls back to core only
         fs::write(
             dir.join("AGENTS.md"),
             "```agent-tools\npraxis: bogus_verb admin\n```\n",
@@ -354,12 +359,11 @@ mod tests {
         .unwrap();
         let (fp_a, cfg_a) = resolve_config(None, None, Some(&dir));
         assert!(fp_a.path.as_ref().unwrap().ends_with("AGENTS.md"));
-        assert_eq!(cfg_a.tools.len(), 5);
+        assert_eq!(cfg_a.tools.len(), 7);
         assert!(cfg_a.notice.is_some());
 
-        // Env vars override AGENTS.md
         let (_, env_ov) = resolve_config(Some("core,admin"), None, Some(&dir));
-        assert_eq!(env_ov.tools.len(), 6);
+        assert_eq!(env_ov.tools.len(), 8);
         assert!(env_ov.notice.is_none());
 
         let _ = fs::remove_dir_all(&dir);
@@ -384,7 +388,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
 
         let mut srv = PraxisMcpServer::new(Some(dir.clone()), Access::ReadWrite)
-            .with_store_dirs(None, Some(dir.join("glob")))
+            .with_store_dirs(Some(dir.join(".praxis")), Some(dir.join("glob")))
             .with_env(None, None, "", false);
         let mut input = vec![b'a'; MAX_LINE_BYTES + 32];
         input.push(b'\n');
@@ -399,7 +403,6 @@ mod tests {
                 && lines[2].contains(r#""id":9"#)
         );
 
-        // Live reload: GEMINI.md -> AGENTS.md -> same-length edit in AGENTS.md
         let q = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n";
         fs::write(
             dir.join("GEMINI.md"),
@@ -421,7 +424,6 @@ mod tests {
         .unwrap();
         assert_eq!(serve(&mut srv, q.as_bytes()).len(), 1);
 
-        // Same-length edit (21 bytes -> 21 bytes) caught via SHA-256 fingerprint -> emits notification!
         fs::write(
             dir.join("AGENTS.md"),
             "```agent-tools\npraxis: tools   admin\n```\n",

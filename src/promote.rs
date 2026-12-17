@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use crate::activation;
 use crate::constitution::Constitution;
 use crate::distill::{has_home_path, norm_key, scrub_home_paths, slugify};
 use crate::schema::{
@@ -206,7 +207,8 @@ fn prepare_domain(
     domain_name: Option<&str>,
 ) -> Result<PromoteArtifact, PraxisError> {
     let (sum, body) = scrub_for_cross_repo(&l.summary, &l.body)?;
-    let (sig, mut projects, mut models) = (match_sig(l), BTreeSet::new(), BTreeSet::new());
+    let (sig, mut projects, mut models, mut srcs) =
+        (match_sig(l), BTreeSet::new(), BTreeSet::new(), Vec::new());
     let all = local
         .lessons
         .values()
@@ -220,9 +222,10 @@ fn prepare_domain(
                 format!("unresolved revert on '{}'", o.id),
             ));
         }
-        if matches!(o.state, LessonState::Ratified | LessonState::Graduated) {
+        if o.is_active() || (o.state == LessonState::Graduated && o.activation_valid()) {
             projects.extend(lesson_projects(o));
             models.extend(o.provenance.validated_on_models.iter().cloned());
+            srcs.push(o);
         }
     }
     let min_r = c.graduation.min_distinct_repos_for_domain as usize;
@@ -230,7 +233,7 @@ fn prepare_domain(
         return Err(err(
             ErrorCode::GateFailed,
             format!(
-                "need >= {min_r} distinct ratified repos (got {})",
+                "need >= {min_r} distinct active repos (got {})",
                 projects.len()
             ),
         ));
@@ -256,6 +259,17 @@ fn prepare_domain(
     p.provenance.origin_projects = projects.iter().cloned().collect();
     p.provenance.validated_on_models = models.into_iter().collect();
     p.extra = BTreeMap::new();
+    let ts = p
+        .provenance
+        .updated_at_ms
+        .max(p.provenance.created_at_ms)
+        .max(1);
+    if !activation::inherit(&mut p, &srcs, ts) {
+        return Err(err(
+            ErrorCode::GateFailed,
+            "cannot inherit activation: every source lesson must be active",
+        ));
+    }
     p.stamp = p.compute_stamp();
     let repos = projects.into_iter().map(js).collect();
     let payload = JsonValue::object(vec![
@@ -322,19 +336,18 @@ pub fn prepare_promotion(
         ));
     }
     let ok = match target {
-        PromoteTarget::Domain => l.state == LessonState::Ratified,
+        PromoteTarget::Domain => l.is_active(),
         PromoteTarget::Relatum | PromoteTarget::Mnema => {
-            matches!(l.state, LessonState::Ratified | LessonState::Graduated)
+            l.is_active() || (l.state == LessonState::Graduated && l.activation_valid())
         }
     };
     if !ok || l.telemetry.revert_count > 0 {
+        let why = activation::why_not_active(l).unwrap_or_else(|| l.state.as_str().into());
         return Err(err(
             ErrorCode::GateFailed,
             format!(
-                "'{}' ineligible ({}, rev={})",
-                l.id,
-                l.state.as_str(),
-                l.telemetry.revert_count
+                "'{}' ineligible ({why}, rev={})",
+                l.id, l.telemetry.revert_count
             ),
         ));
     }
@@ -402,6 +415,14 @@ mod tests {
             l.provenance.origin_projects,
             l.provenance.validated_on_models,
         ) = (vec![proj.into()], vec!["g4".into()]);
+        l.activation = Some(crate::schema::Activation {
+            by: activation::BY_PERSON.into(),
+            at_ms: 1000,
+            text: l.text_stamp(),
+            evidence: Vec::new(),
+            approver: "tester".into(),
+            ..Default::default()
+        });
         l.stamp = l.compute_stamp();
         l
     }

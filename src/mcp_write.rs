@@ -1,11 +1,12 @@
 //! Write-side `praxis-mcp` handlers (`praxis_ingest`, `praxis_distill`, `praxis_evaluate`) and end-to-end tool tests.
 
-use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{
-    adapters_suite as suite, distill, extract_standalone as ext, fitness, git_util,
+    adapters_suite as suite, distill, episode_gate, extract_standalone as ext, fitness, git_util,
+    path_norm, receipts,
     schema::{Episode, FailureClass, FailureSignature, InjectedLessonRef, Lesson, WalRecord},
+    store,
     velum::{
         crypto::{sha256_hex, uuid_v7},
         json::JsonValue::{self, Array, Bool, Int, Object},
@@ -13,8 +14,9 @@ use crate::{
 };
 
 use super::mcp_tools::{
-    abool, aget, astr, inv, is_win_abs, jmap, js, ok_j, pe, read_confined, Ctx, StorePaths, TRes,
+    abool, aget, astr, inv, jmap, js, ok_j, pe, read_confined, Ctx, StorePaths, TRes,
 };
+use super::mcp_validate::looks_like_log_path;
 
 const INGEST_FIELD_MAP: &str = "\
 episode_token:id role:role agent_id:agent_id host:host provider:provider model_id:model_id \
@@ -62,9 +64,6 @@ pub(super) fn do_ingest(paths: &StorePaths, a: &JsonValue) -> TRes {
         obj.set_key("id", js(format!("ep_{}", uuid_v7())));
     }
     let mut ep = Episode::from_json(&obj).map_err(pe)?;
-    if ep.seq == 0 {
-        ep.seq = c.view.local.next_seq;
-    }
     if ep.timestamp_ms == 0 {
         let dur = SystemTime::now().duration_since(UNIX_EPOCH);
         ep.timestamp_ms = dur.map_or(0, |d| d.as_millis() as u64);
@@ -82,18 +81,20 @@ pub(super) fn do_ingest(paths: &StorePaths, a: &JsonValue) -> TRes {
         }
         if ep.touched_files.is_empty() {
             ep.touched_files = git_util::touched_files_since(r, "HEAD");
+        } else {
+            ep.touched_files = ep
+                .touched_files
+                .iter()
+                .map(|f| path_norm::normalize_repo_rel(Some(r), f))
+                .collect();
         }
     }
     if let Some(raw) = astr(a, "from_log") {
-        let ok = !raw.contains('\n') && !raw.contains('\r') && raw.len() < 256;
-        let esc = raw.starts_with('/')
-            || raw.starts_with("..")
-            || raw.contains("/../")
-            || raw.contains("\\..\\")
-            || is_win_abs(raw);
-        let txt = match rp.filter(|r| ok && (esc || fs::symlink_metadata(r.join(raw)).is_ok())) {
-            Some(r) => read_confined(r, raw).map_err(pe)?,
-            None => raw.into(),
+        let txt = if looks_like_log_path(raw) {
+            let r = rp.ok_or_else(|| inv("from_log file path requires a repository root"))?;
+            read_confined(r, raw).map_err(pe)?
+        } else {
+            raw.into()
         };
         let df = rp.and_then(|r| git_util::diff_unified_zero(r, "HEAD").ok());
         let ex = ext::extract_from_log(&txt, df.as_deref(), &ep.touched_files);
@@ -138,16 +139,40 @@ pub(super) fn do_ingest(paths: &StorePaths, a: &JsonValue) -> TRes {
             });
         }
     }
-    let shadow = abool(a, "shadow", false);
-    let mut st = c.append(&[WalRecord::AppendEpisode(ep.clone())])?;
-    let rev = fitness::evaluate_immediate_reverts(&st, &c.con, &ep);
-    if !shadow && !rev.records.is_empty() {
-        st = c.append(&rev.records)?;
+    receipts::attach(&mut ep, rp, c.proj.as_deref());
+    if let Some(why) = episode_gate::nothing_in_it(&ep) {
+        return ok_j(JsonValue::object(vec![
+            ("kept", Bool(false)),
+            ("why_not_kept", js(why)),
+            ("episode_id", js(ep.id)),
+        ]));
     }
+    let shadow = abool(a, "shadow", false);
+    let pd = c
+        .proj
+        .as_deref()
+        .ok_or_else(|| inv("no project store dir"))?;
+    let (st, (ep_out, rev)) = store::transact(pd, rp, |cur| {
+        let mut ep_l = ep.clone();
+        if ep_l.seq == 0 {
+            ep_l.seq = cur.next_seq;
+        }
+        let mut after = cur.clone();
+        let app = WalRecord::AppendEpisode(ep_l.clone());
+        after.apply(&app);
+        let rev = fitness::evaluate_immediate_reverts(&after, &c.con, &ep_l);
+        let mut recs = vec![app];
+        if !shadow {
+            recs.extend(rev.records.clone());
+        }
+        Ok((recs, (ep_l, rev)))
+    })
+    .map_err(pe)?;
     let trs = jmap(&rev.transitions, |t| t.to_json());
     ok_j(JsonValue::object(vec![
-        ("episode_id", js(ep.id)),
-        ("seq", Int(ep.seq as i64)),
+        ("kept", Bool(true)),
+        ("episode_id", js(ep_out.id)),
+        ("seq", Int(ep_out.seq as i64)),
         ("shadow", Bool(shadow)),
         ("reverted", Bool(!shadow && !rev.transitions.is_empty())),
         ("reverts_triggered", Bool(!rev.transitions.is_empty())),
@@ -166,16 +191,28 @@ pub(super) fn do_distill(paths: &StorePaths, a: &JsonValue) -> TRes {
             cp.set_key("id", js(""));
         }
         let lesson = Lesson::from_json(&cp).map_err(pe)?;
-        let recs = distill::submit_agent_draft(&c.view.local, &c.con, &pid, lesson).map_err(pe)?;
-        let st = if dry {
+        if dry {
+            let recs =
+                distill::submit_agent_draft(&c.view.local, &c.con, &pid, lesson).map_err(pe)?;
             let mut s = c.view.local;
             recs.iter().for_each(|r| s.apply(r));
-            s
-        } else {
-            c.append(&recs)?
-        };
+            return ok_j(JsonValue::object(vec![
+                ("dry_run", Bool(true)),
+                ("records", jmap(&recs, WalRecord::to_json)),
+                ("state_hash", js(s.state_hash())),
+            ]));
+        }
+        let pd = c
+            .proj
+            .as_deref()
+            .ok_or_else(|| inv("no project store dir"))?;
+        let (st, recs) = store::transact(pd, rp, |cur| {
+            let recs = distill::submit_agent_draft(cur, &c.con, &pid, lesson.clone())?;
+            Ok((recs.clone(), recs))
+        })
+        .map_err(pe)?;
         return ok_j(JsonValue::object(vec![
-            ("dry_run", Bool(dry)),
+            ("dry_run", Bool(false)),
             ("records", jmap(&recs, WalRecord::to_json)),
             ("state_hash", js(st.state_hash())),
         ]));
@@ -190,12 +227,24 @@ pub(super) fn do_distill(paths: &StorePaths, a: &JsonValue) -> TRes {
         dry_run: dry,
         capsules: caps,
     };
-    let res = distill::distill_state(&c.view.local, &c.con, &pid, &opts);
-    if !dry && !res.records.is_empty() {
-        c.append(&res.records)?;
+    if dry {
+        let res = distill::distill_state(&c.view.local, &c.con, &pid, &opts);
+        let mut j = res.to_json();
+        j.set_key("dry_run", Bool(true));
+        return ok_j(j);
     }
+    let pd = c
+        .proj
+        .as_deref()
+        .ok_or_else(|| inv("no project store dir"))?;
+    let (_, res) = store::transact(pd, rp, |cur| {
+        let res = distill::distill_state(cur, &c.con, &pid, &opts);
+        let recs = res.records.clone();
+        Ok((recs, res))
+    })
+    .map_err(pe)?;
     let mut j = res.to_json();
-    j.set_key("dry_run", Bool(dry));
+    j.set_key("dry_run", Bool(false));
     ok_j(j)
 }
 
@@ -213,12 +262,24 @@ pub(super) fn do_evaluate(paths: &StorePaths, a: &JsonValue) -> TRes {
         cohort_rationale: astr(a, "cohort_rationale").map(Into::into),
         dry_run: dry,
     };
-    let rep = fitness::evaluate_lifecycle(&c.view.local, &c.con, c.repo.as_deref(), &opts);
-    if !dry && !rep.records.is_empty() {
-        c.append(&rep.records)?;
+    if dry {
+        let rep = fitness::evaluate_lifecycle(&c.view.local, &c.con, c.repo.as_deref(), &opts);
+        let mut j = rep.to_json();
+        j.set_key("dry_run", Bool(true));
+        return ok_j(j);
     }
+    let pd = c
+        .proj
+        .as_deref()
+        .ok_or_else(|| inv("no project store dir"))?;
+    let (_, rep) = store::transact(pd, c.repo.as_deref(), |cur| {
+        let rep = fitness::evaluate_lifecycle(cur, &c.con, c.repo.as_deref(), &opts);
+        let recs = rep.records.clone();
+        Ok((recs, rep))
+    })
+    .map_err(pe)?;
     let mut j = rep.to_json();
-    j.set_key("dry_run", Bool(dry));
+    j.set_key("dry_run", Bool(false));
     ok_j(j)
 }
 
@@ -294,7 +355,7 @@ mod tests {
             .unwrap()
             .join(format!("praxis-g-{}", random_hex(6)));
         let mut srv = PraxisMcpServer::new(Some(repo.clone()), Access::ReadWrite)
-            .with_store_dirs(None, Some(glob.clone()))
+            .with_store_dirs(Some(repo.join(".praxis")), Some(glob.clone()))
             .with_env(None, None, "praxis_", false);
 
         // #153 read-only tools create ZERO files/dirs in untouched repo
@@ -320,7 +381,7 @@ mod tests {
                 .as_array()
                 .unwrap()
                 .len()
-                == 6
+                == 2
         );
         let (orun, e5) = call(
             &mut srv,
@@ -339,7 +400,7 @@ mod tests {
         let (oexp, e6) = call(
             &mut srv,
             "praxis_oracle",
-            r#"{"action":"export","id":"orc_probatio_fault_pack_00000005"}"#,
+            r#"{"action":"export","id":"orc_cargo_zero_deps_00000002"}"#,
         );
         assert!(!e6 && unfence_json(&oexp).get("exports").is_some());
         let (rep, e7) = call(&mut srv, "praxis_replay", r#"{}"#);
@@ -446,7 +507,7 @@ mod tests {
             .join(format!("praxis-nogit-{}", random_hex(6)));
         fs::create_dir_all(&nogit).unwrap();
         let mut ngsrv = PraxisMcpServer::new(Some(nogit.clone()), Access::ReadWrite)
-            .with_store_dirs(None, Some(glob.clone()))
+            .with_store_dirs(Some(nogit.join(".praxis")), Some(glob.clone()))
             .with_env(None, None, "praxis_", false);
         let (ngtp, engtp) = call(
             &mut ngsrv,

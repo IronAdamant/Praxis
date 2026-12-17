@@ -2751,8 +2751,8 @@
         "{\"op\":\"upsert_oracle\",\"data\":{\"id\":\"orc_win_rename_01\",\"version\":1,\"kind\":\"builtin_invariant\",\"state\":\"active\",\"scope\":\"repo:proj_conformance\",\"os_support\":[\"macos\",\"linux\",\"windows\"],\"summary\":\"Verify atomic rename closes handles before rename.\",\"match\":{\"languages\":[\"rust\"],\"path_globs\":[\"src/*store*.rs\"],\"risk_tiers\":[\"R1\",\"R2\"]},\"spec\":{\"probe_type\":\"path_confinement_probe\",\"check_repo_paths\":true},\"telemetry\":{\"runs\":10,\"catches\":3,\"false_positives\":0,\"fixture_defect_count\":0,\"avg_runtime_ms\":42},\"graduated_from_lesson_id\":\"lsn_win_rename_01\"}}"
       ],
       "expected": {
-        "state_hash": "sha256-c1:80b29a7f146868e49c858a61a3d0182e672e11d082c2d16f2363ae2aeb538b16",
-        "transition_count": 5,
+        "state_hash": "sha256-c1:99407719bd896b149e2b8ff444a835f4b1e7680f32fb8666665e5ce9a08112a4",
+        "transition_count": 3,
         "transitions": [
           {
             "entity_id": "lsn_bad_skip_02",
@@ -2771,18 +2771,6 @@
             "from_state": "canary",
             "to_state": "tombstoned",
             "reason": "revert(b): sup=1 on ep_vec_006"
-          },
-          {
-            "entity_id": "lsn_win_rename_01",
-            "from_state": "canary",
-            "to_state": "ratified",
-            "reason": "5 gates passed on 'gemini-4-neon'"
-          },
-          {
-            "entity_id": "lsn_win_rename_01",
-            "from_state": "ratified",
-            "to_state": "graduated",
-            "reason": "graduated to orc_win_rename_01"
           }
         ],
         "kpis": {
@@ -2790,7 +2778,7 @@
           "gen1_pass_rate": 0.875,
           "redundant_tests_avoided": 25,
           "ratified": 1,
-          "graduated": 1,
+          "graduated": 0,
           "reverted": 0,
           "tombstoned": 1,
           "stale_anchors": 0
@@ -2798,7 +2786,7 @@
         "lesson_stamps": {
           "lsn_bad_skip_02": "sha256-c1:563fe6cae9899e225bfdb01dbf42a610bc36b7b18b715029cc9f3b818ca1d622",
           "lsn_stable_guard_03": "sha256-c1:f50134227bb7d45ec6dd71fee8a2423f4079a8c3fff534dd1cdbfd7ccc3ab56d",
-          "lsn_win_rename_01": "sha256-c1:12b47c50ead9f8c958356fd051fe646862ee6c8f42c027b4d12308c6074c05c2"
+          "lsn_win_rename_01": "sha256-c1:6d3e1615d593a7ccbd9b024ca882b032d82cc054b10c53a7ef6883f4a84c197b"
         },
         "oracle_stamps": {
           "orc_win_rename_01": "sha256-c1:2e051bdd9501bc2d1e3b96e58e18787f2049c02beef9e6468ab04fa623127793"

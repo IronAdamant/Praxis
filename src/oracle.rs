@@ -3,10 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::fs;
-use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::extract_standalone::{detect_languages, scan_diff_suppressions};
@@ -16,6 +13,7 @@ use crate::path_norm::{
     is_symlink_path, normalize_posix_rel, strip_windows_device_prefix, validate_windows_path,
     WINDOWS_MAX_PATH_SAFE,
 };
+use crate::proc_tree::run_cmd_bounded;
 use crate::schema::{ErrorCode, OracleKind, OraclePack, OracleState, PraxisError, RiskTier};
 use crate::velum::json::JsonValue;
 use crate::velum::toml::{self, TomlValue};
@@ -150,40 +148,6 @@ fn snap_tree(root: &Path, skip_git: bool) -> Result<BTreeSet<String>, PraxisErro
     Ok(out)
 }
 
-fn run_cmd(cwd: &Path, argv: &[String], to: Duration) -> Result<(i32, bool, String), String> {
-    let (bin, args) = argv.split_first().ok_or("empty command")?;
-    if bin.is_empty() || bin.contains('\0') {
-        return Err("invalid binary".into());
-    }
-    let mut c = Command::new(git_util::resolve_cmd_bin(bin));
-    c.args(args).current_dir(cwd).env("GIT_OPTIONAL_LOCKS", "0");
-    c.env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null());
-    c.stdout(Stdio::null()).stderr(Stdio::piped());
-    let mut ch = c.spawn().map_err(|e| e.to_string())?;
-    let mut ep = ch.stderr.take();
-    let eh = thread::spawn(move || {
-        let mut b = Vec::new();
-        if let Some(p) = ep.as_mut() {
-            let _ = p.by_ref().take(65536).read_to_end(&mut b);
-            let _ = io::copy(p, &mut io::sink());
-        }
-        b
-    });
-    let dl = Instant::now() + to;
-    loop {
-        if let Some(s) = ch.try_wait().map_err(|e| e.to_string())? {
-            let eb = eh.join().unwrap_or_default();
-            let msg = String::from_utf8_lossy(&eb).trim().into();
-            return Ok((s.code().unwrap_or(-1), false, msg));
-        }
-        if Instant::now() >= dl {
-            let _ = (ch.kill(), ch.wait(), eh.join());
-            return Ok((-1, true, String::new()));
-        }
-        thread::sleep(Duration::from_millis(5));
-    }
-}
-
 fn run_ro_diff(sp: &JsonValue, root: &Path) -> Result<(Vec<String>, String), String> {
     let ms = sp.get("timeout_ms").and_then(JsonValue::as_u64);
     let to = Duration::from_millis(ms.unwrap_or(15_000));
@@ -199,11 +163,17 @@ fn run_ro_diff(sp: &JsonValue, root: &Path) -> Result<(Vec<String>, String), Str
             cmds.push(t);
         }
     }
+    if cmds.is_empty() {
+        return Ok((
+            vec!["check has no commands to run".into()],
+            "ran 0 command(s)".into(),
+        ));
+    }
     let before = snap_tree(root, false).map_err(|e| e.to_string())?;
     let (mut f, req0) = (Vec::new(), jb(sp, "require_exit_zero", true));
     for a in &cmds {
         let j = a.join(" ");
-        match run_cmd(root, a, to) {
+        match run_cmd_bounded(root, a, to) {
             Ok((_, true, _)) => f.push(format!("timed out: {j}")),
             Ok((c, false, e)) if req0 && c != 0 => f.push(format!("'{j}' exit {c}: {e}")),
             Err(e) => f.push(e),
@@ -415,8 +385,11 @@ pub fn apply_oracle_run_telemetry(pack: &mut OraclePack, res: &OracleRunResult) 
     pack.telemetry.fixture_defect_count += u32::from(res.fixture_defect);
     let tot = u128::from(pack.telemetry.avg_runtime_ms) * prev + u128::from(res.runtime_ms);
     pack.telemetry.avg_runtime_ms = (tot / u128::from(pack.telemetry.runs)) as u64;
-    if res.quarantined || pack.telemetry.fixture_defect_count >= 2 {
+    if res.quarantined || (res.fixture_defect && pack.telemetry.fixture_defect_count >= 2) {
         pack.state = OracleState::QuarantinedOracle;
+    } else if pack.state == OracleState::QuarantinedOracle && res.passed && !res.fixture_defect {
+        pack.state = OracleState::Active;
+        pack.telemetry.fixture_defect_count = 0;
     }
     pack.stamp = pack.compute_stamp();
 }

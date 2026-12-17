@@ -372,13 +372,14 @@ fn mcp_has_zero_constitution_editing_surface() {
         .unwrap()
         .as_array()
         .unwrap();
-    assert_eq!(tools.len(), 8);
+    assert_eq!(tools.len(), 10);
     for tool in tools {
         let name = tool.get("name").and_then(JsonValue::as_str).unwrap();
         let desc = tool.get("description").and_then(JsonValue::as_str).unwrap();
         assert!(
-            !name.to_ascii_lowercase().contains("constitution"),
-            "MCP tool name must not expose constitution editing: {name}"
+            !name.to_ascii_lowercase().contains("constitution")
+                && !name.to_ascii_lowercase().contains("approve"),
+            "MCP tool name must not expose constitution editing or approval: {name}"
         );
         assert!(
             !desc.to_ascii_lowercase().contains("constitution"),
@@ -426,7 +427,7 @@ fn mcp_has_zero_constitution_editing_surface() {
         .unwrap()
         .as_array()
         .unwrap();
-    assert_eq!(sub_tools.len(), 8);
+    assert_eq!(sub_tools.len(), 10);
     for tool in sub_tools {
         let name = tool.get("name").and_then(JsonValue::as_str).unwrap();
         let desc = tool.get("description").and_then(JsonValue::as_str).unwrap();

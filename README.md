@@ -4,19 +4,19 @@
 [![Release](https://img.shields.io/github/v/release/IronAdamant/Praxis)](https://github.com/IronAdamant/Praxis/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**A standalone, deterministic learning-lifecycle controller and reusable-oracle router for AI coding assistants — helping agents actually learn across runs without weakening tests or drifting silently.**
+**A standalone, deterministic lesson-lifecycle engine and repository-check router for AI coding assistants — helping agents reuse proven lessons and candidates without weakening tests or activating rules on self-report.**
 
-Most coding agents repeat the exact same mistakes from session to session, or accumulate huge bloated instruction files that rot over time. Worse, letting an agent freely edit its own rules risks Goodharting: weakening checks, adding lint/test suppressions, or writing redundant tests just to look green.
+Most coding agents repeat the same mistakes across sessions or accumulate bloated instruction files that rot over time. Worse, letting an agent ratify its own rules on self-reported signals risks weakening checks, adding lint/test suppressions, or skipping needed tests.
 
-Praxis gives coding assistants a tiny, strict, mechanical feedback loop in a single zero-dependency Rust binary (`praxis` CLI and `praxis-mcp` MCP server) — working completely standalone or plugged into [Mem-Harness](https://github.com/IronAdamant/Mem-Harness) as Backend #14.
+Praxis gives coding assistants a small, strict, mechanical feedback loop in a single zero-dependency Rust binary (`praxis` CLI and `praxis-mcp` MCP server) — working completely standalone or plugged into [Mem-Harness](https://github.com/IronAdamant/Mem-Harness).
 
 ## Why It Matters (Plain English)
 
-- **Only the highest-signal lessons reach the agent:** Before a task or sub-agent starts, `praxis select` packs only the proven, relevant lessons and verification checks for the exact files, languages, and risk tier being touched (strictly capped in bytes and fenced in `<stored-data>`).
-- **Lessons earn promotion mechanically — never by self-report:** Candidate lessons progress through `observed -> candidate -> canary -> ratified -> graduated | reverted | tombstoned` under a 5-gate conjunctive fitness engine. Adding suppressions, dropping mutation kill rates, or failing denominator honesty triggers automatic revert and permanent NFKC tombstoning.
-- **Less redundant test-building:** Pairs survivor-driven minimal testing (`praxis test-plan`) with portable **Reusable Oracle Packs** (`praxis oracle`), graduating recurring prose lessons into 0-token deterministic checks while refusing `WRITE_ZERO_TESTS` without fresh proof.
-- **Tamper-evident constitution with opt-in SSH signing:** Promotion thresholds and anti-Goodhart rules live in an integrity-stamped `constitution.toml` (`sha256-c1`) that MCP tools can never edit. Adding an `allowed_signers` file enables cryptographic OpenSSH signature verification (`praxis constitution-edit`) with monotonic tightening.
-- **Cross-platform CI on Linux, macOS, and Windows:** Tested in GitHub Actions across `ubuntu-latest`, `macos-latest`, and `windows-latest`, including `flock`/`LockFileEx` locking, Windows NTFS path/junction confinement, Win32-OpenSSH verification, Git-for-Windows shell resolution, and bit-identical cross-OS JSONL replay.
+- **Only active lessons and relevant candidates reach the agent:** Before a task starts, `praxis select` packs only active lessons, matching unverified candidates (with their source), and matching checks for the task and files (capped in bytes and fenced in `<stored-data>`). When there is nothing to show, `brief_fenced` is empty and `why_empty` explains why.
+- **Nothing becomes active on an agent's word:** Candidate lessons start unverified (imported from existing memory files, Relatum notes, or markdown lists, or distilled from failures). A lesson becomes active only when (1) `praxis evaluate` passes its gates over episodes backed by Trammel test receipts Praxis re-read itself for distinct git trees, or (2) a person confirms it at an interactive terminal with `praxis approve --id <id>`.
+- **Never tells an agent to skip tests for a logic change:** `praxis test-plan` emits only `TARGETED_TEST_REQUIRED` or `NO_TESTS_NEEDED` (given only when no code file changed, only comments/whitespace changed, or a clean-HEAD Probatio run covered every changed code file with zero survivors). `risk_tier` is never lowered below the tier the caller passed.
+- **Tamper-evident rules file with opt-in SSH signing:** Rules live in `constitution.toml` paired with `constitution.stamp` (`sha256-c1`). Missing or mismatched stamps fail `ready` and `doctor`, unsigned global rules cannot weaken protections below defaults, and `praxis-mcp` has no rules-editing or approval tools.
+- **Cross-platform CI on Linux, macOS, and Windows:** Tested across `ubuntu-latest`, `macos-latest`, and `windows-latest`, including locked read-modify-write transactions, Windows path/junction confinement, process-tree timeout cleanup, and bit-identical cross-OS JSONL replay.
 
 ---
 
@@ -78,18 +78,33 @@ praxis test-plan --files src/lib.rs --json
 praxis replay --bundle fixtures/macos_replay_bundle.jsonl --json
 ```
 
-### How Lessons Earn Promotion (What Setup Is Needed)
+### How Lessons Become Active & Threat Model
 
-Praxis enforces **denominator honesty** by design: wrapping an arbitrary non-test command (`praxis run -- echo ok` or `make lint`) records `tests_executed = 0` and `denominator_honest = false`, so it **cannot** ratify a lesson on its own. For a candidate lesson to pass Gate 1–5 and promote from `canary` to `ratified`, episodes need real verification signals from one of three sources:
+A lesson is active (`Lesson::is_active()`) only when its state is `ratified` and it carries an `activation` record bound to its current text (`text_stamp`). Editing a lesson's kind, summary, body, or match rules voids its activation.
 
-1. **A supported test runner** via `praxis run -- <test-cmd>` or `praxis ingest --from-log <path>`:
-   - `cargo test`, `pytest`, Python `unittest`, `jest`, `vitest`, `go test`, or TAP v13/v14 output (with `tests_executed > 0` and `tests_skipped == 0`).
-2. **Structured attestation** via `praxis ingest --attestation <file.json>` (supplying `tests_executed`, `tests_passed`, and optional mutation/token metrics).
-3. **Mem-Harness sibling stores** via `praxis ingest --from-siblings` (`Chisel`, `Probatio`, `Trammel`, `Adsertio`, `Libellus`, `Atlas`, `Wikifier`, `CoordinationHub`, `Stele`).
+Two paths write an activation record:
+1. **Checked test receipts (`praxis evaluate`):** Counts only episodes with a Trammel receipt Praxis re-read itself (`role: "receipt"`, clean `commit:<id>` resolving to the episode's HEAD tree, `test_counts.executed > 0`), one episode per distinct tree, meeting the cohort floor and passing all five gates. Attestation files, declared signals, and counts sent by a caller are recorded as declared data and never activate a lesson.
+2. **Human terminal approval (`praxis approve --id <lesson>`, CLI only):** Requires both stdin and stdout to be interactive terminals, refuses to run when host agent session variables (`CLAUDECODE`, `CLAUDE_CODE_*`, `CLAUDE_PID`, `ANTIGRAVITY_*`, `MEM_HARNESS=1`, etc.) are set, shows the full lesson text, and requires typing back a random confirmation code.
 
-Additionally, Gate evaluation requires:
-- A **matched baseline cohort** of at least `canary.min_baseline_episodes` (default `5`) control/historical episodes with the same `project_id`, `model_id`, `role`, and `risk_tier`.
-- A **treatment cohort** of episodes with the canary lesson attached (`--injected-lessons <id>@<version>` or host lifecycle hooks) meeting the applicable canary floor (`3` episodes for causal/error-key lessons, `7` for heuristics, default `10`), with positive recurrence drop (`>= 50%`) or `gen1_pass` lift (`>= +5%`) and zero added suppressions.
+**Honest threat model:**
+- **What this stops:** Any MCP tool call, piped/scripted command, or agent shell carrying host session variables from activating a lesson on its own word; silent deletion of `constitution.stamp`; unsigned global rules weakening protections; mistyped MCP inputs mutating the store.
+- **What this does not stop:** A local process with filesystem write access modifying `.praxis/state.wal` or Trammel's store directly, a process driving a pseudo-terminal with agent session variables cleared, or a caller choosing a trivial command when asking Trammel to run tests (the command string is kept in the activation record so a person can inspect it). Likewise, which lessons were shown in a brief (`injected_lessons`) remains the caller's word.
+
+### Importing, Reviewing & Rejecting Candidates
+
+```sh
+# Import candidates from host memory files, Relatum .swarmnotes, or a markdown list
+praxis candidates import --memory-dir ./memory --relatum-dir .swarmnotes --markdown HANDOFF.md --heading "Things that cost time"
+
+# List all lessons and candidates in plain lines
+praxis lessons --human
+
+# Reject a wrong candidate permanently (never offered or re-imported again)
+praxis reject --id lsn_... --reason "Does not apply to this repository"
+
+# Approve a candidate at your own interactive terminal (CLI only)
+praxis approve --id lsn_...
+```
 
 ### Constitution Lock: Default Stamp vs. Opt-In SSH Signing
 
@@ -103,11 +118,13 @@ Praxis uses a two-tier constitution lock:
 
 ### MCP Server (`praxis-mcp`) & Mem-Harness Integration
 
-`praxis-mcp` serves 8 tools across 3 groups (`PRAXIS_TOOLS` / `PRAXIS_DISABLE` / `AGENTS.md` live reload):
+`praxis-mcp` serves 10 tools across 3 groups (`PRAXIS_TOOLS` / `PRAXIS_DISABLE` / `AGENTS.md` live reload):
 
-- **`core`:** `praxis_select`, `praxis_ingest`, `praxis_test_plan`, `praxis_inspect`, `praxis_oracle`
+- **`core`:** `praxis_select`, `praxis_ingest`, `praxis_test_plan`, `praxis_inspect`, `praxis_oracle`, `praxis_candidates_import`, `praxis_reject`
 - **`lifecycle`:** `praxis_distill`, `praxis_evaluate`
 - **`admin`:** `praxis_replay`
+
+Neither `constitution-edit` nor `approve` is exposed over MCP; `praxis_reject` over MCP refuses active lessons (switching off an active lesson stays with the CLI).
 
 When fronted by **Mem-Harness** (`MEM_HARNESS=1`), Praxis operates natively as Backend #14 with externalized `PRAXIS_DIR` storage, lifecycle episode hooks (`brief.praxis_mode`: `off | shadow | canary | autonomous`), read-only sibling adapter ingestion, and curated shortlist routing (`praxis_select`, `praxis_test_plan`). For standalone hook wiring without Mem-Harness, run `praxis hook --host <claude|agy|grok|generic>`.
 

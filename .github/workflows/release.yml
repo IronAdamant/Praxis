@@ -110,19 +110,14 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${{ github.event.inputs.tag || github.ref_name }}"
-          python3 - "$TAG" <<'PY'
-          import re, sys
-
-          tag = sys.argv[1]
-          ver = tag.lstrip("v")
-          with open("CHANGELOG.md", encoding="utf-8") as f:
-              text = f.read()
-          pattern = rf"(?ms)^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)"
-          m = re.search(pattern, text)
-          body = m.group(1).strip() if m else f"Release {tag}."
-          with open("dist/RELEASE_NOTES.md", "w", encoding="utf-8") as out:
-              out.write(body + "\n")
-          PY
+          VER="${TAG#v}"
+          awk -v ver="$VER" '
+            BEGIN { found = 0; printing = 0 }
+            $0 ~ "^## \\[" ver "\\]" { found = 1; printing = 1; next }
+            printing && /^## \[/ { printing = 0 }
+            printing { print }
+            END { if (!found) print "Release v" ver "." }
+          ' CHANGELOG.md > dist/RELEASE_NOTES.md
 
       - name: Create or update GitHub Release
         env:

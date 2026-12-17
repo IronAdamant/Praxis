@@ -102,18 +102,22 @@ fn load_layer(
     }
     let raw = String::from_utf8(fs::read(&tp)?).map_err(|e| tamp(format!("UTF-8: {e}"), &tp))?;
     let actual = compute_stamp(&raw);
-    if s_ok {
-        let exp = Stamp::parse(fs::read_to_string(&sp)?.trim()).map_err(|e| tamp(e.0, &sp))?;
-        let v =
-            sigillum_core::verify(raw.as_bytes(), &exp).map_err(|e| tamp(e.to_string(), &tp))?;
-        if !v.matches {
-            return Err(tamp(format!("stamp mismatch: {exp} != {}", v.actual), &tp));
-        }
+    if !s_ok {
+        return Err(tamp(
+            "missing constitution.stamp for constitution.toml",
+            &sp,
+        ));
+    }
+    let exp = Stamp::parse(fs::read_to_string(&sp)?.trim()).map_err(|e| tamp(e.0, &sp))?;
+    let v = sigillum_core::verify(raw.as_bytes(), &exp).map_err(|e| tamp(e.to_string(), &tp))?;
+    if !v.matches {
+        return Err(tamp(format!("stamp mismatch: {exp} != {}", v.actual), &tp));
     }
     let c = match base {
         Some(g) => apply_project_overlay_toml(g, &raw)?,
         None => Constitution::from_toml_str(&raw)?,
     };
+    let mut layer_sig_ok = false;
     let p2 = dir.parent().unwrap_or(dir).join(".agent/allowed_signers");
     for ap in [p2, dir.join("allowed_signers")] {
         if f(&ap)? {
@@ -121,11 +125,16 @@ fn load_layer(
             if f(&sig)? {
                 verify_constitution_sig(&tp, &sig, &ap)?;
                 *sig_ok = true;
+                layer_sig_ok = true;
             } else if c.security.require_sig_for_constitution_edit {
                 return Err(tamp("missing constitution.toml.sig", &sig));
             }
             break;
         }
+    }
+    // An unsigned global rules file cannot weaken protections below built-in defaults.
+    if base.is_none() && !layer_sig_ok {
+        Constitution::default().check_mono(&c)?;
     }
     Ok((c, Some(actual)))
 }

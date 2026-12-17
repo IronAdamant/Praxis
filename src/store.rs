@@ -19,7 +19,7 @@ use crate::schema::{
 use crate::velum::crypto::crc32c;
 use crate::velum::json::JsonValue::{self, Array, Bool, Int, Null, Str};
 
-pub const DEFAULT_LOCK_WAIT: Duration = Duration::from_secs(5);
+pub const DEFAULT_LOCK_WAIT: Duration = Duration::from_secs(15);
 pub const COMPACT_FRAME_THRESHOLD: usize = 256;
 pub const COMPACT_BYTES_THRESHOLD: u64 = 4 * 1024 * 1024;
 pub const SNAP_MAGIC: &[u8; 4] = b"PRXS";
@@ -389,10 +389,25 @@ pub fn load_merged_readonly(global: Option<&Path>, project: Option<&Path>) -> Re
 /// Append validated WAL records under exclusive `store.lock`, quarantining torn trailing bytes
 /// and auto-compacting into `state.snap` when frames `>= 256` or WAL size `>= 4 MiB`.
 pub fn append_records(dir: &Path, repo: Option<&Path>, records: &[WalRecord]) -> Res<StoreState> {
+    encode_recs(records, &dir.join(WAL))?;
+    transact(dir, repo, |_| Ok((records.to_vec(), ()))).map(|(st, ())| st)
+}
+
+/// Read-modify-write under the exclusive `store.lock`: `f` is given the state as it is on disk
+/// at this moment (no other writer can change it until `f` returns) and answers the records to
+/// append plus a value for the caller. Use it for every write whose records depend on the store
+/// (sequence numbers, lesson versions, tombstones), so two writers can never both build on the
+/// same old state. An error from `f` writes nothing.
+pub fn transact<T>(
+    dir: &Path,
+    repo: Option<&Path>,
+    f: impl FnOnce(&StoreState) -> Res<(Vec<WalRecord>, T)>,
+) -> Res<(StoreState, T)> {
     let wp = dir.join(WAL);
-    let enc = encode_recs(records, &wp)?;
     let _lk = lock_rw(dir, repo, true)?;
     let (mut st, n_prev, off) = load_and_heal(dir)?;
+    let (records, out) = f(&st)?;
+    let enc = encode_recs(&records, &wp)?;
     if !enc.is_empty() {
         let mut oo = OpenOptions::new();
         oo.create(true).append(true);
@@ -406,7 +421,7 @@ pub fn append_records(dir: &Path, repo: Option<&Path>, records: &[WalRecord]) ->
     if hit || (off + enc.len()) as u64 >= COMPACT_BYTES_THRESHOLD {
         compact_locked(dir, &st)?;
     }
-    Ok(st)
+    Ok((st, out))
 }
 
 /// Compact `state.snap` + `state.wal` atomically into a new `PRXS` v1 snapshot and empty WAL.

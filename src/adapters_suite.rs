@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::path_norm::normalize_posix_rel;
 use crate::schema::{EpisodeSignals, FailureClass, RiskTier, ToolLedgerRecord, ToolStatus};
 use crate::velum::json::JsonValue;
 use crate::velum::os_tools::{probe_binary, ToolLedgerState};
@@ -12,7 +13,7 @@ use ToolStatus::{Fail, NotInstalled, NotRun, Pass, UnsupportedEnv};
 #[path = "adapters_suite_types.rs"]
 #[forbid(unsafe_code)]
 mod types;
-use types::SUITE_SPECS;
+use types::{read_real_other, SUITE_SPECS};
 pub use types::{
     ChiselReceipt, FailureCapsuleData, ProbatioReceipt, SuiteSignalPatch, SuiteSnapshot,
 };
@@ -82,7 +83,8 @@ fn read_bytes(root: &Path, target: &Path) -> Result<Vec<u8>, Out> {
     let e = |m: &str| (Fail, format!("{}: {m}", target.display()));
     let ct = canon_under(root, target)?;
     let m = fs::metadata(&ct).map_err(|_| e("meta"))?;
-    chk!(m.is_file() && m.len() <= 16 * 1024 * 1024 => e("size"));
+    chk!(m.is_file() => e("not a file"));
+    chk!(m.len() <= 16 * 1024 * 1024 => (UnsupportedEnv, format!("{}: exceeds 16 MiB read cap", target.display())));
     let b = fs::read(&ct).map_err(|_| e("read"))?;
     chk!(!b.starts_with(b"SQLite format 3") => (UnsupportedEnv, format!("{}: SQLite", target.display())));
     Ok(b)
@@ -140,16 +142,27 @@ fn read_probatio(dir: &Path, head: Option<&str>, snap: &mut SuiteSnapshot) -> Ad
     let is_j = |e: fs::DirEntry| (e.path().extension() == Some("json".as_ref())).then(|| e.path());
     let mut files: Vec<_> = rd.flatten().filter_map(is_j).collect();
     files.sort();
-    let (mut k, mut sv, mut blk, mut locs) = (0u32, 0u32, false, Vec::new());
+    let (mut k, mut sv, mut blk, mut locs, mut cov) = (0u32, 0u32, false, Vec::new(), Vec::new());
     for f in &files {
         let d = read_json(dir, f)?;
+        let fp = str_of(&d, "file path");
+        let loc_f = str_of(&d, "location");
+        let raw_f = if !fp.is_empty() {
+            fp.as_str()
+        } else {
+            loc_f.split(':').next().unwrap_or("")
+        };
+        let norm_f = normalize_posix_rel(raw_f);
+        if !norm_f.is_empty() {
+            cov.push(norm_f);
+        }
         let raw = js(&d, "outcome").ok_or_else(|| (Fail, format!("{}: outcome", f.display())))?;
         match (raw, js(&d, "cause")) {
             ("killed", Some("build")) | ("timeout" | "unviable", _) => {}
             ("killed", _) => k += 1,
             ("survived", _) => {
                 sv += 1;
-                let (mut l, fp) = (str_of(&d, "location"), str_of(&d, "file path"));
+                let mut l = loc_f;
                 if l.is_empty() && !fp.is_empty() {
                     l = ju(&d, "line").map_or(fp.clone(), |n| format!("{fp}:{n}"));
                 } else if l.is_empty() {
@@ -163,6 +176,8 @@ fn read_probatio(dir: &Path, head: Option<&str>, snap: &mut SuiteSnapshot) -> Ad
     }
     locs.sort();
     locs.dedup();
+    cov.sort();
+    cov.dedup();
     let seen = files.len() as u32;
     let total = seen.max(planned.unwrap_or(0));
     let dg = |p: &Path| p.join("plan.json").is_file() && p.join("generate").is_dir();
@@ -177,7 +192,7 @@ fn read_probatio(dir: &Path, head: Option<&str>, snap: &mut SuiteSnapshot) -> Ad
     }
     let mut pr = ProbatioReceipt::default();
     (pr.git_tree, pr.killed, pr.survived, pr.total) = (tree, k, sv, total);
-    (pr.complete, pr.survivor_locations) = (ok, locs);
+    (pr.complete, pr.survivor_locations, pr.covered_files) = (ok, locs, cov);
     snap.probatio = Some(pr);
     let ev = ev.unwrap_or(rsd).display().to_string();
     Ok(match (fresh, sv > 0, ok && k > 0) {
@@ -398,13 +413,17 @@ pub fn collect_suite_snapshot_with_env<F: Fn(&str) -> Option<PathBuf>>(
                 Ok((Pass, dir.display().to_string()))
             }
             _ if candidates.is_empty() => Ok((NotRun, format!("{} (empty)", dir.display()))),
-            _ => first_json(&dir, candidates).and_then(|o| match o {
-                Some((ev, doc)) => {
+            _ => match first_json(&dir, candidates) {
+                Ok(Some((ev, doc))) => {
                     apply_other(tool, &doc, &mut s);
                     Ok((Pass, ev.display().to_string()))
                 }
-                None => Err((NotRun, format!("{} (no receipts)", dir.display()))),
-            }),
+                Ok(None) => read_real_other(tool, &dir, &mut s, read_bytes, read_json)
+                    .unwrap_or_else(|| {
+                        Err((NotRun, format!("{} (no store files)", dir.display())))
+                    }),
+                Err(e) => Err(e),
+            },
         };
         let (status, evidence) = res.unwrap_or_else(|e| e);
         let mut rec = ToolLedgerRecord::default();

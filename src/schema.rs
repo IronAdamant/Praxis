@@ -205,17 +205,22 @@ json_structs! {
         opt injected_lessons: Vec<InjectedLessonRef>, opt injected_oracles: Vec<String>,
         opt brief_bytes: u64, opt signals: EpisodeSignals, opt failure_signatures: Vec<FailureSignature>,
         opt tool_ledger: Vec<ToolLedgerRecord>, opt os_platform: String,
-        opt evidence: Vec<EvidenceRef>,
+        lean evidence: Vec<EvidenceRef>,
     }
     pub struct LessonMatchSpec {
         opt languages: Vec<String>, opt path_globs: Vec<String>, opt risk_tiers: Vec<RiskTier>,
         opt roles: Vec<String>, opt error_keys: Vec<String>, opt use_for: Vec<String>,
         opt do_not_use_for: Vec<String>,
     }
+    pub struct LessonSource {
+        opt kind: String, opt path: String, opt locator: String, opt author: String,
+        opt sha256: String, opt text: String, opt imported_at_ms: u64,
+    }
     pub struct LessonProvenance {
         opt source_episodes: Vec<String>, opt origin_projects: Vec<String>,
         opt authored_by_model: String = "unknown".into(), opt validated_on_models: Vec<String>,
         opt causal_proof_count: u32, opt created_at_ms: u64, opt updated_at_ms: u64,
+        lean source: Option<LessonSource>,
     }
     pub struct ModelStats {
         opt injected: u32, opt catches: u32, opt zero_catch_streak: u32,
@@ -234,7 +239,7 @@ json_structs! {
         opt anchor_files: Vec<String>, opt match_spec @ "match": LessonMatchSpec,
         opt provenance: LessonProvenance, opt telemetry: LessonTelemetry,
         opt graduated_oracle_id: Option<String>, opt stamp: String,
-        opt activation: Option<Activation>,
+        lean activation: Option<Activation>,
     }
     pub struct OracleMatchSpec {
         opt languages: Vec<String>, opt path_globs: Vec<String>, opt risk_tiers: Vec<RiskTier>,
@@ -252,7 +257,7 @@ json_structs! {
     pub struct Tombstone {
         req hash: String, opt kind: LessonKind, opt error_keys: Vec<String>,
         opt summary_preview: String, opt reason: String, opt created_at_ms: u64,
-        opt source_lesson_id: Option<String>,
+        opt source_lesson_id: Option<String>, lean by: String,
     }
     pub struct PendingDistillationCluster {
         req id: String, opt error_key: String, opt failure_class: FailureClass,
@@ -356,7 +361,10 @@ impl Lesson {
     }
     /// Stamp over the text an activation is bound to: kind, summary, body and match rules.
     pub fn text_stamp(&self) -> String {
-        let (k, m) = (self.kind.as_str(), self.match_spec.to_json().to_json_string());
+        let (k, m) = (
+            self.kind.as_str(),
+            self.match_spec.to_json().to_json_string(),
+        );
         c1_stamp(&format!("{k}\n{}\n{}\n{m}", self.summary, self.body))
     }
     /// True when an activation record is present, names its source, and is bound to this text.

@@ -216,12 +216,15 @@ macro_rules! json_structs {
             }
             impl $name {
                 pub fn to_json(&self) -> JsonValue {
-                    let mut entries: Vec<(String, JsonValue)> = vec![
-                        $((
-                            json_structs!(@k $field $($key)?).into(),
-                            JVal::to_jv(&self.$field)
-                        )),*
-                    ];
+                    let mut entries: Vec<(String, JsonValue)> = Vec::new();
+                    $(
+                        if json_structs!(@keep $req, self.$field, $ty) {
+                            entries.push((
+                                json_structs!(@k $field $($key)?).into(),
+                                JVal::to_jv(&self.$field),
+                            ));
+                        }
+                    )*
                     for (k, v) in &self.extra {
                         if !entries.iter().any(|(ek, _)| ek == k) {
                             entries.push((k.clone(), v.clone()));
@@ -282,6 +285,10 @@ macro_rules! json_structs {
     };
     (@k $f:ident) => { stringify!($f) };
     (@k $f:ident $k:literal) => { $k };
+    // `lean` fields are left out of the JSON while they hold their default, so adding one
+    // changes no stamp or state hash of a record that does not use it.
+    (@keep lean, $v:expr, $t:ty) => { $v != <$t as Default>::default() };
+    (@keep $r:ident, $v:expr, $t:ty) => { true };
     (@d) => { Default::default() };
     (@d $d:expr) => { $d };
     (@u req, $f:ident, $n:ident, $k:expr, $d:expr) => {
@@ -294,7 +301,7 @@ macro_rules! json_structs {
             ))
         })?
     };
-    (@u opt, $f:ident, $n:ident, $k:expr, $d:expr) => {
+    (@u $r:ident, $f:ident, $n:ident, $k:expr, $d:expr) => {
         match $f {
             Some(v) => v,
             None => $d,

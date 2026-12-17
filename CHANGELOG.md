@@ -4,6 +4,26 @@ All notable changes to Praxis are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Verified activation & checked test receipts (`src/receipts.rs`, `src/activation.rs`):** Lessons are active (`Lesson::is_active()`) only when `state == "ratified"` with a valid `activation` bound to the lesson's current text (`text_stamp`). Activation is written only by (1) `evaluate` over episodes with checked Trammel receipts matching the episode's HEAD tree (`test_counts.executed > 0`, one episode per distinct tree), (2) CLI-only `praxis approve --id <lesson>` at an interactive terminal with a typed confirmation code (refusing host agent session env vars), or (3) `promote --target domain` inheriting activation from already-active source lessons.
+- **Candidate import, rejection & plain listing (`src/candidates.rs`, `src/candidates_md.rs`, `src/reject.rs`):** Added `praxis candidates import` / `praxis_candidates_import` for host memory markdown folders (`feedback`/`project`), Relatum `.swarmnotes` (`rule`/`convention`/`decision`), and markdown file + heading lists. Imports keep exact source provenance, are idempotent, respect tombstones, and never auto-activate. Added `praxis reject` / `praxis_reject` (MCP refuses active lessons; CLI allows rejecting any lesson) and `praxis lessons` plain-line output.
+- **Empty-episode gate (`src/episode_gate.rs`):** `ingest` skips empty episodes carrying no test run, no failure signature, no checked receipt, no injected lesson, and no non-default signal (`kept: false`, `why_not_kept`).
+- **`why_empty` & quiet briefs:** `select`, `test_plan`, and `inspect` include `why_empty` whenever their lists are empty; `select` emits an empty `brief_fenced` (`""`) when there are no active lessons, candidates, or checks to show.
+- **Strict MCP input validation (`src/mcp_validate.rs`) & locked transactions (`store::transact`):** Unknown/mistyped MCP parameters, unknown `signals` keys, unknown `inspect` sections, and missing `from_log` file paths are refused without mutating the store. All read-modify-write paths (`ingest`, `run`, `distill`, `evaluate`, `revert`, `reject`, `candidates import`, `approve`) run atomically inside `store.lock`.
+
+### Changed
+- **Test-plan policy:** Removed `REUSE_ORACLE`; renamed `WRITE_ZERO_TESTS` to `NO_TESTS_NEEDED` and restricted it to non-code/comments-only changes (with `reason`) or clean-HEAD Probatio runs whose `covered_files` cover every changed code file. `risk_tier` in `select` and `test_plan` is never lowered below the caller's tier.
+- **Built-in checks:** Removed the four built-in checks that passed regardless of repository contents (`readonly_fs_diff`, `path_confinement_probe`, `probatio_fault_pack`, `chisel_always_run`); kept the two real checks (`cargo_zero_deps`, `diff_suppression_scan`) and failed empty `commands` runs instead of passing. Passing runs on a quarantined check restore it to `active`.
+- **Re-recorded replay goldens (intentional):** Updated `fixtures/macos_replay_expected.json` and `conformance/vectors.json` (`replay_vectors`) because episodes without checked test receipts (`evidence`) now remain in `canary` instead of ratifying or graduating on declared signals alone (`ratified: 0, graduated: 0` on the declared-only macOS replay corpus).
+- **Plain words & paged inspect:** Replaced private jargon across tool descriptions, help text, briefs, and docs; described every MCP parameter; paged and capped `praxis_inspect` `section: "episodes"` (`limit` default 20, max 100, `offset`).
+
+### Fixed
+- **Constitution tamper & global weakening checks:** A missing `constitution.stamp` next to `constitution.toml` now fails `ready`, `doctor`, and store loading with `CONSTITUTION_TAMPERED`; an unsigned global `constitution.toml` cannot weaken protections below built-in defaults (`CONSTITUTION_WEAKENING_REFUSED`).
+- **Sibling adapters:** Updated adapters to read actual on-disk layouts (`.adsertio/claims/*.json`, `coordination.jsonl`, `.libellus/agents`, `atlas.bin`) and classify oversized Chisel stores cleanly as `UNSUPPORTED_ENV`.
+- **Prose suppressions, process-tree timeouts & path normalization:** Diff suppression scanning inspects only added lines of code files (ignoring markdown/prose); check timeouts terminate the entire child process tree (`src/proc_tree.rs`); `--files` normalizes absolute and differently-cased repo paths; removed flaky wall-clock test assertions and made MCP tests hermetic; removed `python3` from `.github/workflows/release.yml`.
+
 ## [0.1.1] - 2026-12-16
 
 ### Fixed
@@ -21,7 +41,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   - Pure `std` Rust `1.83+` (`Cargo.lock` contains strictly 1 package), `#![deny(unsafe_code)]` on `src/lib.rs`, `#[forbid(unsafe_code)]` on every module except `src/oslock.rs`, and `#![forbid(unsafe_code)]` on both binaries.
   - Verbatim embedded `Velum` (`src/velum/`) and `Sigillum` (`src/sigillum_core.rs`) cores verified by hash-stamp tests.
 - **Crash-safe persistence & cross-OS hardening:**
-  - Append-only CRC32C WAL (`episodes.wal`) + atomic `PRXS` v1 snapshots (`state.snap`) with `flock` (Unix) and `LockFileEx` + transient retry backoff (Windows).
+  - Append-only CRC32C WAL (`state.wal`) + atomic `PRXS` v1 snapshots (`state.snap`) with `flock` (Unix) and `LockFileEx` + transient retry backoff (Windows).
   - Strict read-side non-creation (`#153`) and lock-free Git invocations (`--no-optional-locks`, `GIT_OPTIONAL_LOCKS=0`, `#144`).
   - Full Windows path confinement (`\\?\`, `\\.\`, `\\?\UNC\`, NTFS ADS `::$DATA` / `:ads`, trailing dots/spaces, reserved device names, NTFS directory junction / `FILE_ATTRIBUTE_REPARSE_POINT` blocking, and 259-char `MAX_PATH` headroom diagnostics), Win32-OpenSSH `ProgramData` forwarding, and Git-for-Windows POSIX shell resolution.
 - **External-RSI lesson lifecycle & anti-Goodhart fitness engine:**

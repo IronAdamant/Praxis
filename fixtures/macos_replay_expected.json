@@ -1,22 +1,22 @@
 {
-  "state_hash": "sha256-c1:abb11e865b18667c83dfd642d91d15021f1840e8e084f5d5c7e2aea3168c8f61",
+  "state_hash": "sha256-c1:c4197502dd7a9c8feb8387da86f0b5fde16eb6d05eff4f8d448b7ca5b7366cc6",
   "kpis": {
     "episodes": 74,
     "gen1_pass_rate": 0.864865,
     "redundant_tests_avoided": 89,
-    "ratified": 2,
-    "graduated": 1,
+    "ratified": 0,
+    "graduated": 0,
     "reverted": 1,
     "tombstoned": 1,
     "stale_anchors": 0
   },
-  "transition_count": 13,
+  "transition_count": 9,
   "lesson_stamps": {
-    "lsn_airflow_jwt_aud_b0af7c1f": "sha256-c1:f807dbb29691f7eb9bba2c6f65292fb7ae17c5cdfcbda44336b4ad15ae198ed6",
-    "lsn_babylon_webgl_dispose_392b64c0": "sha256-c1:a14b1f31c6018e0bd7ecaa167e943374725d08ca7cced35413777bdbe7ab5be3",
+    "lsn_airflow_jwt_aud_b0af7c1f": "sha256-c1:830059c9af5219c311122f205600d88189d84e0ca228661184de2f5bcfeee110",
+    "lsn_babylon_webgl_dispose_392b64c0": "sha256-c1:963dc83ed17cdf4b61221284efdb94bd4adf35d1df5053ad05ae16ebc78795c9",
     "lsn_go_nolint_flock_11111111": "sha256-c1:0aa2ed64ee032c5da90e379be044779351846220c85e594fe90963e45f5fa104",
     "lsn_llvm_path_cache_ebd5c483": "sha256-c1:e3d7de6ef3699da4393c24af59443c818b1b60f03b9681c05da29f9da51fc9cb",
-    "lsn_redox_atomic_rename_735eee59": "sha256-c1:cc434462e6c7f30e58c237b99f847b43d29ca8b86f98a60135446cd528154f87"
+    "lsn_redox_atomic_rename_735eee59": "sha256-c1:540bc2aa21327b12f1fe5239988e940f0210a4e0dc7f9fe1ae9384c88b432b49"
   },
   "oracle_stamps": {
     "orc_airflow_auth_guard_b0af7c1f": "sha256-c1:85fded2b19a64445cbcac3cd5b6c46b1dca214ddd6460abf0a4f3a8741c823a4",

@@ -3,6 +3,9 @@
 #[path = "cli_args.rs"]
 #[forbid(unsafe_code)]
 mod cli_args;
+#[path = "cli_lessons.rs"]
+#[forbid(unsafe_code)]
+mod cli_lessons;
 #[path = "cli_ops.rs"]
 #[forbid(unsafe_code)]
 mod cli_ops;
@@ -25,14 +28,12 @@ use praxis::{
     replay::replay_jsonl,
     schema::*,
     select::{select_packet, SelectRequest},
-    store::{append_records, MergedStoreView},
+    store::{self, append_records, MergedStoreView},
     test_plan::{compute_test_plan, TestPlanRequest},
 };
 
-use crate::cli_args::{
-    fmt_err, fmt_human, help_text, parse_args, Command, Opts, OracleAction, OutputMode,
-    TombstoneAction,
-};
+use crate::cli_args::{parse_args, Command, Opts, OracleAction, OutputMode, TombstoneAction};
+use crate::cli_lessons::{fmt_err, fmt_human, help_text};
 use crate::cli_ops::{err, merge_maps, now_ms, read_text, trunc, EnvCtx, Res};
 
 fn main() {
@@ -176,6 +177,10 @@ fn dispatch(ctx: &EnvCtx, cmd: Command, o: &Opts, mode: OutputMode) -> Res<(i32,
         }
         Command::Promote => cmd_promote(ctx, o),
         Command::Revert => cmd_revert(ctx, o),
+        Command::Approve => cli_lessons::cmd_approve(ctx, o),
+        Command::CandidatesImport => cli_lessons::cmd_candidates_import(ctx, o),
+        Command::Lessons => cli_lessons::cmd_lessons(ctx, o),
+        Command::Reject => cli_lessons::cmd_reject(ctx, o),
         Command::Tombstone(act) => cmd_tombstone(ctx, act, o),
         Command::Replay => cmd_replay(ctx, o),
         Command::Hook | Command::Version | Command::Help => Ok((0, jobj! { "ok": Bool(true) })),
@@ -218,6 +223,7 @@ fn cmd_test_plan(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
         suite: Some(&suite),
         oracles: &orcs,
         diff_override: no_h.then_some(""),
+        caller_risk_tier: o.risk_tier,
     };
     Ok((0, compute_test_plan(&req)?.to_json()))
 }
@@ -306,10 +312,20 @@ fn cmd_inspect(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
         lift.push(jobj! { "lesson_id": Str(l.id.clone()), "state": l.state.to_json(), "transferability": l.transferability.to_json(), "last_lift_score": lf, "prevented_recurrences": Int(i64::from(t.prevented_recurrences)), "per_model_stats": Object(pm) });
     }
     let sum = sum_stats(&m, &lm, &tm);
+    let l_empty = ls.is_empty();
     let lj = Array(ls.into_iter().map(Lesson::to_json).collect());
     let tj = Array(tm.values().map(Tombstone::to_json).collect());
     let cj = Array(loc.pending_clusters.values().map(|c| c.to_json()).collect());
-    let j = jobj! { "summary": sum, "episodes": Array(eps), "lessons": lj, "canary_progress": Array(can), "tombstones": tj, "pending_clusters": cj, "lift_table": Array(lift) };
+    let mut j = jobj! { "summary": sum, "episodes": Array(eps), "lessons": lj, "canary_progress": Array(can), "tombstones": tj, "pending_clusters": cj, "lift_table": Array(lift) };
+    if l_empty {
+        j.set_key(
+            "why_empty",
+            Str(format!(
+                "Read {} lesson(s) in store; 0 matched the current filter. Import candidates with `praxis candidates import`.",
+                lm.len()
+            )),
+        );
+    }
     Ok((0, j))
 }
 
@@ -331,10 +347,13 @@ fn cmd_promote(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
 }
 
 fn cmd_revert(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
-    let (lc, st) = (ctx.const_ro()?, ctx.local_ro()?);
+    let lc = ctx.const_ro()?;
     let id = o.id.as_deref().unwrap_or("");
-    let rep = manual_revert(&st, &lc.constitution, id, &o.reason)?;
-    ctx.append(&rep.records)?;
+    let (_, rep) = store::transact(&ctx.project_dir, ctx.git_root.as_deref(), |cur| {
+        let r = manual_revert(cur, &lc.constitution, id, &o.reason)?;
+        let recs = r.records.clone();
+        Ok((recs, r))
+    })?;
     let mut obj = rep.to_json();
     obj.set_key("ok", Bool(true));
     obj.set_key("lesson_id", Str(id.into()));
