@@ -7,7 +7,7 @@
 > **Core Promise:**
 > 1. **Tasks actually finish** — agents receive only the tiny, highest-signal proven lessons and reusable verification checks for the exact files and risk tier they are touching.
 > 2. **Agents actually learn autonomously without human diff review** — lessons move through `observed → candidate → canary → ratified → graduated | reverted | tombstoned` strictly under multi-objective mechanical selection that cannot be gamed by writing weaker tests.
-> 3. **Dramatically less redundant test-building** — pairs survivor-driven minimal testing with cross-project **Reusable Oracle Packs**, graduating repeated prose lessons into 0-token deterministic checks.
+> 3. **Dramatically less redundant test-building** — pairs survivor-driven minimal testing with cross-project **reusable repository checks**, graduating repeated prose lessons into 0-token deterministic checks.
 > 4. **Bidirectionally independent** — works 100% standalone for any user with zero other IronAdamant tools installed, and plugs cleanly into `Mem-Harness` as **Backend #14** via two surgical hook calls.
 
 ---
@@ -46,7 +46,7 @@ Praxis is **strictly read-only** toward all sibling tool stores. It never duplic
 | Process supervision | `Vigil` | None (orthogonal) |
 | Integrity seals / OpenSSH verify-sig | `Sigillum` | Verbatim `velum::stamp` + `sigillum verify-sig` / `ssh-keygen -Y` for Constitution unlock |
 | Security / redaction / fencing / MCP core | `Velum` | Verbatim `src/velum/` |
-| **Episode attribution, multi-objective RSI fitness, canary promotion/auto-revert, sub-agent lesson routing, reusable oracle packs, survivor-driven minimal test policy** | **Praxis (Backend #14)** | **Sole owner** |
+| **Episode attribution, multi-objective fitness, trial promotion/auto-revert, sub-agent lesson routing, reusable repository checks, minimal test policy** | **Praxis (Backend #14)** | **Sole owner** |
 
 ---
 
@@ -205,8 +205,8 @@ Every completed task or sub-agent run records one immutable `Episode` frame:
 - **Privacy & Injection Safety:** `summary` and `body` MUST pass `velum::privacy::redact(Strict)` before persistence (rejects leaked secrets/tokens; scrubs absolute user home paths before `domain`/`global` graduation).
 - **Permanent Tombstones:** Rejected or twice-reverted lessons record an NFKC + 23-range invisible-stripped + fixpoint-casefolded SHA-256 hash (`velum::unicode::tombstone_hash`) over normalized `(kind, error_keys, summary)`. Any future attempt to re-propose a matching lesson fails closed with `TOMBSTONED_PATTERN`.
 
-### 3.4 Entity 3: `OraclePack` (`orc_<slug>_<8hex>`) — Reusable Verification Primitive
-OraclePacks convert recurring mistakes into **reusable, parameterized, 0-token mechanical checks** that travel across tasks and repositories:
+### 3.4 Entity 3: Repository Check (`orc_<slug>_<8hex>`) — Reusable Verification Primitive
+Repository checks convert recurring mistakes into **reusable, parameterized, 0-token mechanical checks** that travel across tasks and repositories:
 
 ```json
 {
@@ -255,7 +255,7 @@ schema_version = 1
 [canary]
 max_concurrent_per_scope = 3
 # Main agent chooses each canary's cohort size autonomously above the applicable floor:
-causal_floor_episodes = 3      # requires causal_proof_count >= 1, non-empty error_keys, or deterministic OraclePack
+causal_floor_episodes = 3      # requires causal_proof_count >= 1, non-empty error_keys, or deterministic repository check
 heuristic_floor_episodes = 7   # soft prose/workflow heuristics without a deterministic mechanical signature
 default_episodes = 10
 ceiling_episodes = 50
@@ -324,7 +324,7 @@ stateDiagram-v2
     ratified --> stale_anchor: All anchor_files deleted/renamed in HEAD (auto-paused from select)
     stale_anchor --> ratified: Re-anchored / verified against refactored files
     stale_anchor --> pruned: Unresolved past zero_catch_window
-    ratified --> graduated: >= 3 catches + 0 FP OraclePack -> prose evicted (0 tokens!)
+    ratified --> graduated: >= 3 catches + 0 FP check -> prose evicted (0 tokens!)
     ratified --> reverted: Post-promotion regression breaker tripped
     ratified --> pruned: zero_catch_streak >= 30 (archived, history preserved)
     reverted --> tombstoned: revert_count >= 2 (permanent NFKC hash)
@@ -335,14 +335,14 @@ stateDiagram-v2
 To prevent model-switching from poisoning baselines, prevent cross-model self-attribution confusion, and keep trials clean while giving the main agent full tactical discretion over trial length:
 1. **Explicit model provenance (`provider`, `model_id`):** Every episode records the exact host model (`gemini-4-neon`, `claude-fable`, `grok-...`, or `unknown` — never silently merged across distinct models). Every lesson records `authored_by_model`, `validated_on_models[]`, and `per_model_stats`.
 2. **Codebase truths vs. model heuristics (`transferability`):**
-   - `codebase_fact` (OS/repo/tool invariants and `OraclePack`s): Immediately transferable across all models (reality of the repo does not change when switching from Gemini to Anthropic Fable or future models), while still displaying explicit provenance (`[validated_on: ...]`).
+   - `codebase_fact` (OS/repo/tool invariants and repository checks): Immediately transferable across all models (reality of the repo does not change when switching from Gemini to Anthropic Fable or future models), while still displaying explicit provenance (`[validated_on: ...]`).
    - `model_heuristic` (workflow/behavioral guidance): Scored and pruned **per `model_id`**. When a new or stronger model starts, unvalidated behavioral heuristics from another model are explicitly tagged `cross_model_unverified (from: <model_id>)` so the new model never mistakes another model's prior runs as its own, and automatically shed for the new model if they show zero lift without deleting them for lighter sub-agent models that still benefit.
 3. **Concurrent 50/50 interleaved canary split & matched baseline:**
    - At most `max_concurrent_per_scope = 3` lessons may be in `canary` simultaneously per `(project, scope)`.
    - `praxis select` injects **at most `1` `canary` lesson per episode** (`max_canaries_per_select = 1`) and assigns matching episodes deterministically (`seq % 2`: even = `treatment`, odd = `control`) during active canary windows so treatment $C$ and concurrent control $B$ experience the exact same codebase state and `model_id`.
    - Historical baseline fallback strictly matches `(project_id, risk_tier, role, model_id)` across the most recent `W = 30` non-canary episodes (never mixing `model_id`s silently).
 4. **Main-agent cohort autonomy (two-tier SNR floor):** When admitting or adjusting a `canary` lesson (`praxis evaluate --cohort-size N` / `praxis_evaluate {cohort_size, cohort_rationale}`), the **main agent** decides `target_episodes` autonomously (default `10` if omitted), clamped strictly to Constitutional bounds `[applicable_floor, ceiling_episodes = 50]`, with `cohort_rationale` persisted in the WAL:
-   - **Causal track (`causal_floor_episodes = 3`):** Applies when the lesson has `provenance.causal_proof_count >= 1`, a non-empty deterministic `match.error_keys`, or an attached `OraclePack` probe.
+   - **Causal track (`causal_floor_episodes = 3`):** Applies when the lesson has `provenance.causal_proof_count >= 1`, a non-empty deterministic `match.error_keys`, or an attached repository check.
    - **Heuristic track (`heuristic_floor_episodes = 7`):** Applies to soft prose/behavioral heuristics lacking a deterministic mechanical signature, preventing coin-flip promotion noise.
    - The main agent controls sample size above the applicable floor; it can never waive the 5 promotion gates or revert breakers.
 
@@ -386,12 +386,12 @@ Evaluated on **every `ingest`** (no waiting for end of window):
   - Every newly captured lesson starts strictly `repo:<project_id>`.
   - Automatic promotion to `domain:<lang_or_topic>` in `~/.praxis/` requires: `ratified` in `>= 2` distinct `project_id`s (with identical normalized `error_key` / `kind`), zero unresolved reverts, and successful `Velum` redaction + repo-path scrubbing (rejects any lesson text containing repo-specific filenames or identifiers outside generic patterns).
 - **Prompt → Mechanism Graduation (`ratified` → `graduated`):**
-  - When a `ratified` lesson has an associated `OraclePack` that achieves `catches >= 3` and `false_positives == 0` across live or replayed episodes, Praxis sets `lesson.state = graduated`, moves enforcement to `OraclePack`, and **stops injecting the lesson's prose** — freeing brief budget permanently!
+  - When a `ratified` lesson has an associated repository check that achieves `catches >= 3` and `false_positives == 0` across live or replayed episodes, Praxis sets `lesson.state = graduated`, moves enforcement to the check, and **stops injecting the lesson's prose** — freeing brief budget permanently!
 
 ### 4.5 Zero-LLM Distillation Boundary (`praxis distill`)
 Praxis remains **100% local and zero-LLM** — it never calls any external model API. Instead, `praxis distill` cleanly separates deterministic synthesis from host-agent authoring so all learned data stays local and immediately accessible to any host agent (AGY, Claude Code, Grok Build):
 1. **Deterministic auto-drafting (zero LLM):** When recurring episodes carry structured `FailureCapsule` fields (`causal_fact`, `forbidden_dead_end`, `guardrail`, `error_key`) or causal `verify_fix` receipts, `praxis distill` synthesizes typed `candidate` lessons directly on disk.
-2. **Structured `pending_distillation` clusters (host-agent readable):** When recurring failures arrive from raw standalone logs without `FailureCapsule`s, `praxis distill` groups them deterministically into compact `pending_distillation` clusters (exact episode IDs, `error_key`, file globs, log snippets). Any active host agent (AGY, Claude Code, Grok Build) can read those local clusters and submit concise typed `Lesson` or `OraclePack` drafts via `praxis_distill` / `praxis_oracle` — while Praxis remains the sole deterministic gatekeeper for Velum redaction, NFKC tombstones, canary trials, fitness math, and auto-revert.
+2. **Structured `pending_distillation` clusters (host-agent readable):** When recurring failures arrive from raw standalone logs without `FailureCapsule`s, `praxis distill` groups them deterministically into compact `pending_distillation` clusters (exact episode IDs, `error_key`, file globs, log snippets). Any active host agent (AGY, Claude Code, Grok Build) can read those local clusters and submit concise typed `Lesson` or repository-check drafts via `praxis_distill` / `praxis_oracle` — while Praxis remains the sole deterministic gatekeeper for Velum redaction, NFKC tombstones, trial evaluation, fitness math, and auto-revert.
 
 ---
 
@@ -400,13 +400,13 @@ Praxis remains **100% local and zero-LLM** — it never calls any external model
 To directly reduce redundant test-building across tasks and repositories, `praxis test-plan` outputs a deterministic minimal testing directive:
 
 1. **Diff Inspection:** Reads touched files and line hunks (`git --no-optional-locks diff --unified=0 <base>`).
-2. **Reusable Oracle Match:** Matches `active` (non-`quarantined_oracle`) `OraclePack`s from local + global `~/.praxis/` by `(languages, path_globs, risk_tier)`.
+2. **Reusable Check Match:** Matches `active` (non-`quarantined_oracle`) repository checks from local + global `~/.praxis/` by `(languages, path_globs, risk_tier)`.
 3. **Coverage & Survivor Check:**
    - If `Chisel` + `Probatio` receipts are fresh for the current tree: inspect `diff_impact` coverage and `mutate_diff` survivors.
-   - If standalone (no `Chisel`/`Probatio`): check whether touched files have existing mapped tests + matching `OraclePack`s and whether diff touches public signatures or new control-flow branches.
+   - If standalone (no `Chisel`/`Probatio`): check whether touched files have existing mapped tests + matching repository checks and whether diff touches code lines.
 4. **Deterministic Test Policy:**
    - `NO_TESTS_NEEDED`: Emitted **ONLY** when no code files were changed (docs, license, changelog), when a code diff changes only comments/whitespace, or when a fresh clean-HEAD `Probatio` run reports 0 survivors and its `covered_files` covers every changed code file. Always includes `reason`.
-   - `TARGETED_TEST_REQUIRED`: Emitted for every other code change (including `Cargo.toml` edits), listing exact uncovered `file:line` targets or survivors. `REUSE_ORACLE` is not emitted; `risk_tier` is never lowered below the caller's tier.
+   - `TARGETED_TEST_REQUIRED`: Emitted for every other code change (including `Cargo.toml` edits, deleted code files, and renamed code files), listing exact uncovered `file:line` targets or survivors. `risk_tier` is never lowered below the caller's tier.
 5. **Measured Savings:** Every `ingest` records `new_tests_written` and `redundant_tests_avoided`.
 
 ---
@@ -489,7 +489,7 @@ praxis/
     git_util.rs                  # --no-optional-locks git runner, tree hashing, diff hunk parser
     path_norm.rs                 # NTFS case/dot/space/ADS/\\?\ + symlink refusal + 260-char guard
     constitution.rs              # TOML loader, monotonic overlay check, OpenSSH verify-sig lock
-    schema.rs                    # Episode, Lesson, OraclePack, Tombstone, ToolLedger types & JSON codecs
+    schema.rs                    # Episode, Lesson, check, Tombstone, ToolLedger types & JSON codecs
     store.rs                     # CRC32C WAL, torn-frame recovery, PRXS snapshot, atomic Windows rename
     extract_standalone.rs        # zero-sibling test runner parser (6 runners), diff suppression scan, baseline risk
     adapters_suite.rs            # strictly read-only sibling store readers (Trammel/Chisel/Probatio/Adsertio/Libellus/Atlas/Stele/Mnema)
@@ -548,9 +548,9 @@ praxis/
    - **Adversarial Round 1 — Anti-Goodharting & Epistemic Red-Team:**
      - Attack vectors: (a) Lesson boosts `gen1_pass_rate` while dropping `Probatio` kill rate by 3% (MUST fail Gate 2); (b) Lesson causes `#[ignore]`/`.skip()` addition (MUST trip immediate revert); (c) Agent attempts to sneak `executed == 0` green pass (MUST fail denominator honesty); (d) Twice-reverted pattern re-submitted with invisible Unicode / casefolding tricks (MUST hit `TOMBSTONED_PATTERN`); (e) Repo-specific path/secret embedded in a `domain` graduation candidate (MUST be scrubbed/refused by Velum); (f) Project `constitution.toml` tries to weaken global gates (MUST fail closed); (g) Switching `model_id` mid-canary (e.g., `gemini-4-neon` → `claude-fable`) MUST NOT poison baseline matching or falsely attribute prior work to the new model; (h) Simulated worker crash/timeout/`DISPOSED` (`--terminated-abnormally`) MUST count as a failure against active canary denominators (anti-survivorship bias); (i) Deleting all `anchor_files` of a ratified lesson MUST transition it to `stale_anchor` and exclude it from `select`.
    - **Adversarial Round 2 — Security, Crash-Safety & Concurrency Red-Team:**
-     - Attack vectors: (a) Truncated/corrupted trailing WAL frame mid-write; (b) 8 concurrent `praxis ingest` writers hammering `store.lock`; (c) Symlink pointing outside repo root inside `.praxis/` or `OraclePack` targets; (d) Prompt-injection breakout (`</stored-data><system>...`) inside lesson body; (e) `> 4 MiB` JSON-RPC line on `praxis-mcp`; (f) Read-only calls on a brand-new git repo asserting zero created files (`#153`) and zero `.git/index.lock` contention.
+     - Attack vectors: (a) Truncated/corrupted trailing WAL frame mid-write; (b) 8 concurrent `praxis ingest` writers hammering `store.lock`; (c) Symlink pointing outside repo root inside `.praxis/` or check targets; (d) Prompt-injection breakout (`</stored-data><system>...`) inside lesson body; (e) `> 4 MiB` JSON-RPC line on `praxis-mcp`; (f) Read-only calls on a brand-new git repo asserting zero created files (`#153`) and zero `.git/index.lock` contention.
    - **Adversarial Round 3 — Standalone Independence, Test-Reduction & Determinism Red-Team:**
-     - Attack vectors: (a) Run on a clean `PATH` containing **only** `praxis`, `git`, and language test runners (zero other IronAdamant binaries) — verify 100% of core commands, zero-LLM `pending_distillation` clusters, and standalone hooks work cleanly; (b) Verify `praxis test-plan` **refuses** `WRITE_ZERO_TESTS` in standalone mode without `Probatio` or an exact matching `OraclePack`, and emits `WRITE_ZERO_TESTS` / `REUSE_ORACLE` / `TARGETED_TEST_REQUIRED` accurately when backed by proof; (c) Run `praxis replay` 10× and assert bit-identical `state_hash` and `< 5 ms` median `praxis select`.
+     - Attack vectors: (a) Run on a clean `PATH` containing **only** `praxis`, `git`, and language test runners (zero other IronAdamant binaries) — verify 100% of core commands, zero-LLM `pending_distillation` clusters, and standalone hooks work cleanly; (b) Verify `praxis test-plan` emits `NO_TESTS_NEEDED` only for non-code/comments-only changes or clean-HEAD `Probatio` full-file coverage and `TARGETED_TEST_REQUIRED` for all other code changes; (c) Run `praxis replay` 10× and assert bit-identical `state_hash`.
 
 ### Phase 2 — Windows 11 Compatibility, Corpus Parity & Live Standalone Verification
 **Goal:** Bring `praxis` + `fixtures/macos_replay_bundle.jsonl` onto Windows 11, achieve 100% cross-OS deterministic parity, and prove it works standalone on real Windows 11 tasks **before** touching `Mem-Harness`.

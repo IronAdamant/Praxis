@@ -190,10 +190,10 @@ pub(super) fn do_distill(paths: &StorePaths, a: &JsonValue) -> TRes {
         if cp.get("id").is_none() {
             cp.set_key("id", js(""));
         }
-        let lesson = Lesson::from_json(&cp).map_err(pe)?;
+        let (lesson, g, con) = (Lesson::from_json(&cp).map_err(pe)?, &c.view.global, &c.con);
         if dry {
-            let recs =
-                distill::submit_agent_draft(&c.view.local, &c.con, &pid, lesson).map_err(pe)?;
+            let recs = distill::submit_agent_draft_checked(&c.view.local, g, con, &pid, lesson)
+                .map_err(pe)?;
             let mut s = c.view.local;
             recs.iter().for_each(|r| s.apply(r));
             return ok_j(JsonValue::object(vec![
@@ -207,8 +207,8 @@ pub(super) fn do_distill(paths: &StorePaths, a: &JsonValue) -> TRes {
             .as_deref()
             .ok_or_else(|| inv("no project store dir"))?;
         let (st, recs) = store::transact(pd, rp, |cur| {
-            let recs = distill::submit_agent_draft(cur, &c.con, &pid, lesson.clone())?;
-            Ok((recs.clone(), recs))
+            let r = distill::submit_agent_draft_checked(cur, g, con, &pid, lesson.clone())?;
+            Ok((r.clone(), r))
         })
         .map_err(pe)?;
         return ok_j(JsonValue::object(vec![

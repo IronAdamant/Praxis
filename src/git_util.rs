@@ -23,6 +23,7 @@ pub struct DiffFileHunk {
     pub removed_lines: usize,
     pub is_new_file: bool,
     pub is_deleted: bool,
+    pub is_renamed: bool,
 }
 
 fn io_err(path: &Path, msg: impl Into<String>) -> PraxisError {
@@ -394,7 +395,13 @@ pub fn parse_diff_hunks(diff: &str) -> Vec<DiffFileHunk> {
                 c.is_new_file = true;
             } else if line.starts_with("deleted file mode ") {
                 c.is_deleted = true;
+            } else if let Some(from) = line.strip_prefix("rename from ") {
+                c.is_renamed = true;
+                if c.path.is_empty() {
+                    c.path = normalize_posix_rel(&unquote_git_path(from));
+                }
             } else if let Some(to) = line.strip_prefix("rename to ") {
+                c.is_renamed = true;
                 c.path = normalize_posix_rel(&unquote_git_path(to));
             }
         }

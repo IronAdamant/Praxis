@@ -36,10 +36,9 @@ pub fn checked_episodes(eps: &[&Episode]) -> Vec<Episode> {
         let mut x = (*e).clone();
         x.signals.gen1_pass = pass;
         x.signals.denominator_honest = true;
-        if pass {
-            x.failure_signatures.clear();
-            x.signals.halt_escalate = false;
-        }
+        // Receipts prove pass/fail only; never trust caller-declared signatures or halt flags.
+        x.failure_signatures.clear();
+        x.signals.halt_escalate = false;
         out.push(x);
     }
     out

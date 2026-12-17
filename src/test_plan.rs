@@ -93,6 +93,23 @@ const HASH_EXTS: &str =
     "py pyi sh bash zsh fish rb pl pm r yaml yml toml ini cfg conf mk dockerfile ps1 psm1 psd1 tf hcl nix ex exs";
 const DASH_EXTS: &str = "sql lua hs elm ada vhdl";
 
+fn is_c_comment_only(mut s: &str) -> bool {
+    while !s.is_empty() {
+        s = s.trim_start();
+        if s.is_empty() || s.starts_with("//") {
+            return true;
+        }
+        let Some(rest) = s.strip_prefix("/*") else {
+            return false;
+        };
+        let Some(end) = rest.find("*/") else {
+            return false;
+        };
+        s = &rest[end + 2..];
+    }
+    true
+}
+
 fn is_comment_line(path: &str, t: &str) -> bool {
     if t.is_empty() {
         return true;
@@ -106,7 +123,7 @@ fn is_comment_line(path: &str, t: &str) -> bool {
         .map(str::to_ascii_lowercase)
         .unwrap_or_default();
     if C_LIKE_EXTS.split(' ').any(|x| x == ext) {
-        return t.starts_with("//") || (t.starts_with("/*") && t.ends_with("*/") && t.len() >= 4);
+        return is_c_comment_only(t);
     }
     if HASH_EXTS.split(' ').any(|x| x == ext) || matches!(blo.as_str(), "makefile" | "dockerfile") {
         return t.starts_with('#') && !t.starts_with("#!");
@@ -155,7 +172,15 @@ fn has_code_line_change(diff: &str, code_files: &[String]) -> bool {
     let mut cur_file = String::new();
     let mut active = false;
     for l in diff.lines().map(|x| x.trim_end_matches('\r')) {
-        if let Some(p) = l.strip_prefix("--- ").map(str::trim) {
+        if let Some(p) = l
+            .strip_prefix("rename from ")
+            .or_else(|| l.strip_prefix("rename to "))
+        {
+            let np = normalize_posix_rel(p.trim());
+            if !np.is_empty() && (is_code_file(&np) || code_files.iter().any(|f| path_eq(f, &np))) {
+                return true;
+            }
+        } else if let Some(p) = l.strip_prefix("--- ").map(str::trim) {
             let np = p.strip_prefix("a/").unwrap_or(p);
             old_file = if p == "/dev/null" {
                 String::new()
@@ -333,11 +358,13 @@ pub fn compute_test_plan(req: &TestPlanRequest<'_>) -> Result<TestPlanResult, Pr
         ));
     }
 
-    // Comments-only / whitespace-only diff on code files needs no tests (never for deleted code files).
-    let any_code_deleted = hunks.iter().any(|h| h.is_deleted && is_code_file(&h.path));
+    // Comments-only / whitespace-only diff on code files needs no tests (never for deleted/renamed code files).
+    let any_code_del_or_ren = hunks
+        .iter()
+        .any(|h| (h.is_deleted || h.is_renamed) && is_code_file(&h.path));
     if !code_files.is_empty()
         && !hunks.is_empty()
-        && !any_code_deleted
+        && !any_code_del_or_ren
         && !has_code_line_change(&diff, &code_files)
     {
         let reason = "only comments or whitespace changed in the diff".to_string();

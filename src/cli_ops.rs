@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use praxis::adapters_suite::{apply_suite_patch, collect_suite_snapshot};
 use praxis::constitution::{self as con, Constitution, LoadedConstitution};
-use praxis::distill::{distill_state, submit_agent_draft, DistillOptions};
+use praxis::distill::{distill_state, DistillOptions};
 use praxis::episode_gate;
 use praxis::extract_standalone as ext;
 use praxis::fitness::{evaluate_immediate_reverts, evaluate_lifecycle, EvaluateOptions};
@@ -390,13 +390,17 @@ pub fn cmd_distill(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
         if val.get("id").is_none() {
             val.set_key("id", Str(String::new()));
         }
-        let draft = Lesson::from_json(&val)?;
+        let (draft, g, con) = (
+            Lesson::from_json(&val)?,
+            ctx.merged_ro()?.global,
+            &lc.constitution,
+        );
+        let sub = praxis::distill::submit_agent_draft_checked;
         let recs = if o.dry_run {
-            let st = ctx.local_ro()?;
-            submit_agent_draft(&st, &lc.constitution, &pid, draft)?
+            sub(&ctx.local_ro()?, &g, con, &pid, draft)?
         } else {
             store::transact(&ctx.project_dir, ctx.git_root.as_deref(), |cur| {
-                let r = submit_agent_draft(cur, &lc.constitution, &pid, draft.clone())?;
+                let r = sub(cur, &g, con, &pid, draft.clone())?;
                 Ok((r.clone(), r))
             })?
             .1

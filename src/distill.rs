@@ -446,6 +446,45 @@ pub fn distill_state(
     out
 }
 
+/// Refuse drafting or submitting a lesson ID that would shadow an active, ratified, canary, or
+/// graduated lesson in another scope (such as the global/domain store).
+pub fn check_no_active_shadow(other: &StoreState, id: &str) -> Res<()> {
+    if let Some(p) = other.lessons.get(id) {
+        chk!(
+            !p.is_active()
+                && !matches!(
+                    p.state,
+                    LessonState::Ratified | LessonState::Canary | LessonState::Graduated
+                )
+            => GateFailed,
+            "cannot shadow {} lesson '{}' from another store; revert via CLI first or use a new id",
+            p.state.as_str(),
+            p.id
+        );
+    }
+    Ok(())
+}
+
+/// Validate and accept a host-agent draft while refusing to shadow any active/trial lesson in `other`.
+pub fn submit_agent_draft_checked(
+    st: &StoreState,
+    other: &StoreState,
+    c: &Constitution,
+    pid: &str,
+    d: Lesson,
+) -> Res<Vec<WalRecord>> {
+    if !d.id.trim().is_empty() {
+        check_no_active_shadow(other, &d.id)?;
+    }
+    let recs = submit_agent_draft(st, c, pid, d)?;
+    for r in &recs {
+        if let WalRecord::UpsertLesson(l) = r {
+            check_no_active_shadow(other, &l.id)?;
+        }
+    }
+    Ok(recs)
+}
+
 /// Validate and accept a host-agent distilled draft lesson (still gated by Velum + NFKC tombstones).
 pub fn submit_agent_draft(
     st: &StoreState,

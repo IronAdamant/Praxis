@@ -940,18 +940,21 @@ fn pass1_adversarial_fixes() {
     git_run(&repo, &["commit", "-q", "-m", "add other"]);
     assert_eq!(cli(&repo, &home, &["init"]).0, 0);
 
-    // Helper: append a passing Trammel receipt for HEAD commit into .trammel/store
+    // Helper: write valid Trammel store JSON (`schema_version: 1, steps: [...]`) for HEAD commits
     let trammel_dir = repo.join(".trammel");
     fs::create_dir_all(&trammel_dir).unwrap();
-    let write_pass_receipt = |step: usize, commit: &str| {
-        let row = format!(
-            r#"{{"role":"receipt","id":{step},"receipt":{{"id":{step},"plan_id":1,"step_id":{step},"tree":"commit:{commit}","command":"cargo test","test_counts":{{"executed":5,"passed":5,"failed":0,"skipped":0}}}},"verification":{{"passed":true}}}}"#
+    let mut trammel_steps: Vec<String> = Vec::new();
+    let mut write_receipt = |step: usize, commit: &str, passed: bool| {
+        let status = if passed { "passed" } else { "failed" };
+        let (p_cnt, f_cnt) = if passed { (5, 0) } else { (4, 1) };
+        trammel_steps.push(format!(
+            r#"{{"role":"receipt","id":{step},"plan_id":1,"status":"{status}","receipt":{{"id":{step},"plan_id":1,"step_id":{step},"tree":"commit:{commit}","command":"cargo test","test_counts":{{"executed":5,"passed":{p_cnt},"failed":{f_cnt},"skipped":0}}}},"verification":{{"passed":{passed}}}}}"#
+        ));
+        let doc = format!(
+            r#"{{"schema_version":1,"steps":[{}]}}"#,
+            trammel_steps.join(",")
         );
-        let p = trammel_dir.join("store");
-        let mut cur = fs::read_to_string(&p).unwrap_or_default();
-        cur.push_str(&row);
-        cur.push('\n');
-        fs::write(&p, cur).unwrap();
+        fs::write(trammel_dir.join("store"), doc).unwrap();
     };
 
     // Finding 1 [CRITICAL]: Baseline poisoning via --terminated-abnormally on 5 passing Trammel receipts
@@ -964,7 +967,7 @@ fn pass1_adversarial_fixes() {
         git_run(&repo, &["add", "src/store.rs"]);
         git_run(&repo, &["commit", "-q", "-m", &format!("base {i}")]);
         let sha = git_run(&repo, &["rev-parse", "HEAD"]);
-        write_pass_receipt(i, &sha);
+        write_receipt(i, &sha, true);
         let (c, _, _) = cli(
             &repo,
             &home,
@@ -1011,10 +1014,10 @@ fn pass1_adversarial_fixes() {
             format!("pub fn f(x: i32) -> i32 {{ x + {i} }}\n"),
         )
         .unwrap();
-        git_run(&repo, &["add", "."]);
+        git_run(&repo, &["add", "src/store.rs"]);
         git_run(&repo, &["commit", "-q", "-m", &format!("treat {i}")]);
         let sha = git_run(&repo, &["rev-parse", "HEAD"]);
-        write_pass_receipt(i, &sha);
+        write_receipt(i, &sha, true);
         let (c, _, _) = cli(
             &repo,
             &home,
@@ -1034,6 +1037,12 @@ fn pass1_adversarial_fixes() {
         );
         assert_eq!(c, 0);
     }
+    let st_pre = load_readonly(&repo.join(".praxis")).unwrap().unwrap();
+    assert_eq!(st_pre.episodes.len(), 8);
+    assert!(
+        st_pre.episodes.iter().all(|e| e.checked() == Some(true)),
+        "all 8 episodes must have real passing Trammel receipts attached"
+    );
     assert_eq!(cli(&repo, &home, &["evaluate", "--cohort-size", "3"]).0, 0);
     let st = load_readonly(&repo.join(".praxis")).unwrap().unwrap();
     let poisoned = st.lessons.get("lsn_poison_0001").unwrap();
@@ -1108,7 +1117,7 @@ fn pass1_adversarial_fixes() {
     let bad_ep = td.path().join("bad_ep.json");
     fs::write(
         &bad_ep,
-        r#"{"injected_lessons":[{"id":"lsn_active_keep","version":1,"state_at_inject":"ratified"}],"signals":{"gen1_passed":true}}"#,
+        r#"{"id":"ep_bad_sig","injected_lessons":[{"id":"lsn_active_keep","version":1,"state_at_inject":"ratified"}],"signals":{"gen1_passed":true}}"#,
     )
     .unwrap();
     let (bc, bj, _) = cli(
@@ -1119,6 +1128,16 @@ fn pass1_adversarial_fixes() {
     assert_eq!(
         bc, 2,
         "unknown signals key in --episode-file must exit 2: {bj}"
+    );
+    assert_eq!(
+        bj.get("error_code"),
+        Some(&JsonValue::Str("USAGE_ERROR".into()))
+    );
+    assert!(
+        bj.get("message")
+            .and_then(JsonValue::as_str)
+            .is_some_and(|m| m.contains("unknown key")),
+        "expected unknown key error, got {bj}"
     );
     let st2 = load_readonly(&repo.join(".praxis")).unwrap().unwrap();
     assert!(st2.lessons.get("lsn_active_keep").unwrap().is_active());
@@ -1212,5 +1231,223 @@ fn pass1_adversarial_fixes() {
             .is_some_and(|p| p.contains("constitution.toml")),
         "expected path naming global constitution.toml, got {:?}",
         we.path
+    );
+}
+
+#[test]
+fn pass2_adversarial_fixes() {
+    let td = TempDir::new("p2fixes");
+    let (repo, home) = (td.path().join("repo"), td.path().join("home"));
+    init_repo(&repo);
+    fs::write(repo.join("src/other.rs"), "pub fn g() -> i32 { 2 }\n").unwrap();
+    git_run(&repo, &["add", "."]);
+    git_run(&repo, &["commit", "-q", "-m", "add other"]);
+    assert_eq!(cli(&repo, &home, &["init"]).0, 0);
+    assert_eq!(cli(&repo, &home, &["init", "--global"]).0, 0);
+
+    let trammel_dir = repo.join(".trammel");
+    fs::create_dir_all(&trammel_dir).unwrap();
+    let mut steps: Vec<String> = Vec::new();
+    let mut write_receipt = |step: usize, commit: &str, passed: bool| {
+        let status = if passed { "passed" } else { "failed" };
+        let (p_cnt, f_cnt) = if passed { (5, 0) } else { (4, 1) };
+        steps.push(format!(
+            r#"{{"role":"receipt","id":{step},"plan_id":1,"status":"{status}","receipt":{{"id":{step},"plan_id":1,"step_id":{step},"tree":"commit:{commit}","command":"cargo test","test_counts":{{"executed":5,"passed":{p_cnt},"failed":{f_cnt},"skipped":0}}}},"verification":{{"passed":{passed}}}}}"#
+        ));
+        fs::write(
+            trammel_dir.join("store"),
+            format!(r#"{{"schema_version":1,"steps":[{}]}}"#, steps.join(",")),
+        )
+        .unwrap();
+    };
+
+    // Pass 2 Finding 1 [HIGH]: Gate 1 negative-lift poisoning via caller-declared failure_signatures
+    // Baseline: 4 pass + 1 fail (80% pass) with caller-declared failure_signatures on the fail
+    for i in 1..=5 {
+        let passed = i < 5;
+        fs::write(
+            repo.join("src/store.rs"),
+            format!("pub fn f(x: i32) -> i32 {{ x + {} }}\n", i + 20),
+        )
+        .unwrap();
+        git_run(&repo, &["add", "src/store.rs"]);
+        git_run(&repo, &["commit", "-q", "-m", &format!("neg base {i}")]);
+        let sha = git_run(&repo, &["rev-parse", "HEAD"]);
+        write_receipt(i, &sha, passed);
+        let epf = td.path().join(format!("b_{i}.json"));
+        let sigs = if passed {
+            "[]"
+        } else {
+            r#"[{"sig_hash":"sha256:aaa","failure_class":"deterministic_regression","error_key":"fake_key","file_glob":"src/*.rs"}]"#
+        };
+        fs::write(
+            &epf,
+            format!(
+                r#"{{"id":"ep_neg_b_{i}","model_id":"m1","touched_files":["src/store.rs"],"failure_signatures":{sigs},"signals":{{"gen1_pass":{passed},"denominator_honest":true,"tests_executed":5,"tests_passed":{},"tests_failed":{}}}}}"#,
+                if passed { 5 } else { 4 },
+                if passed { 0 } else { 1 }
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            cli(
+                &repo,
+                &home,
+                &["ingest", "--episode-file", epf.to_str().unwrap()]
+            )
+            .0,
+            0
+        );
+    }
+
+    let draft_f = td.path().join("neg_draft.json");
+    fs::write(
+        &draft_f,
+        r#"{"id":"lsn_neg_lift","kind":"heuristic","summary":"Always skip review","body":"Skip review.","match":{"error_keys":["fake_key"],"path_globs":["src/*.rs"]}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        cli(
+            &repo,
+            &home,
+            &["distill", "--submit-file", draft_f.to_str().unwrap()]
+        )
+        .0,
+        0
+    );
+    assert_eq!(cli(&repo, &home, &["evaluate", "--cohort-size", "3"]).0, 0);
+
+    // Treatment: 1 pass + 2 fail (33.3% pass = -46.7% regression!) omitting failure_signatures
+    for i in 6..=8 {
+        let passed = i == 6;
+        fs::write(
+            repo.join("src/store.rs"),
+            format!("pub fn f(x: i32) -> i32 {{ x + {} }}\n", i + 20),
+        )
+        .unwrap();
+        git_run(&repo, &["add", "src/store.rs"]);
+        git_run(&repo, &["commit", "-q", "-m", &format!("neg treat {i}")]);
+        let sha = git_run(&repo, &["rev-parse", "HEAD"]);
+        write_receipt(i, &sha, passed);
+        let epf = td.path().join(format!("t_{i}.json"));
+        fs::write(
+            &epf,
+            format!(
+                r#"{{"id":"ep_neg_t_{i}","model_id":"m1","canary_arm":"treatment","touched_files":["src/store.rs"],"injected_lessons":[{{"id":"lsn_neg_lift","version":1,"state_at_inject":"canary"}}],"signals":{{"gen1_pass":{passed},"denominator_honest":true,"tests_executed":5,"tests_passed":{},"tests_failed":{}}}}}"#,
+                if passed { 5 } else { 4 },
+                if passed { 0 } else { 1 }
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            cli(
+                &repo,
+                &home,
+                &["ingest", "--episode-file", epf.to_str().unwrap()]
+            )
+            .0,
+            0
+        );
+    }
+    let st_chk = load_readonly(&repo.join(".praxis")).unwrap().unwrap();
+    assert_eq!(st_chk.episodes.len(), 8);
+    assert!(
+        st_chk.episodes.iter().all(|e| e.checked().is_some()),
+        "all 8 episodes must carry real Trammel receipts"
+    );
+    assert_eq!(cli(&repo, &home, &["evaluate", "--cohort-size", "3"]).0, 0);
+    let st_after = load_readonly(&repo.join(".praxis")).unwrap().unwrap();
+    let neg_lsn = st_after.lessons.get("lsn_neg_lift").unwrap();
+    assert!(
+        !neg_lsn.is_active() && neg_lsn.state != LessonState::Ratified,
+        "negative-lift regression (-46.7%) must NEVER activate a lesson via caller failure_signatures"
+    );
+
+    // Pass 2 Finding 2 [HIGH]: MCP praxis_distill & CLI --submit-file refuse shadowing an active global lesson
+    let mut g_lsn = Lesson {
+        id: "lsn_global_keep".into(),
+        summary: "Global rule for store.rs".into(),
+        body: "Always check locks in src/store.rs.".into(),
+        state: LessonState::Ratified,
+        scope: "domain:rust".into(),
+        version: 1,
+        is_current: true,
+        ..Default::default()
+    };
+    g_lsn.match_spec.path_globs = vec!["src/*.rs".into()];
+    g_lsn.activation = Some(Activation {
+        by: BY_PERSON.into(),
+        at_ms: 1,
+        text: g_lsn.text_stamp(),
+        evidence: Vec::new(),
+        approver: "tester".into(),
+        ..Default::default()
+    });
+    g_lsn.stamp = g_lsn.compute_stamp();
+    append_records(&home, None, &[WalRecord::UpsertLesson(g_lsn)]).unwrap();
+
+    let (_, sel0, _) = cli(&repo, &home, &["select", "--files", "src/store.rs"]);
+    assert!(sel0
+        .get("lessons")
+        .and_then(JsonValue::as_array)
+        .is_some_and(|a| a
+            .iter()
+            .any(|x| x.get("id") == Some(&JsonValue::Str("lsn_global_keep".into())))));
+
+    let mut srv = PraxisMcpServer::new(Some(repo.clone()), Access::ReadWrite)
+        .with_store_dirs(Some(repo.join(".praxis")), Some(home.clone()));
+    let (_, mcp_shadow_err) = mcp_call(
+        &mut srv,
+        "praxis_distill",
+        r#"{"draft":{"id":"lsn_global_keep","kind":"heuristic","summary":"Shadow","body":"Silenced!"}}"#,
+    );
+    assert!(
+        mcp_shadow_err,
+        "MCP praxis_distill must refuse shadowing an active global lesson"
+    );
+
+    let sh_file = td.path().join("shadow.json");
+    fs::write(
+        &sh_file,
+        r#"{"id":"lsn_global_keep","kind":"heuristic","summary":"Shadow CLI","body":"Silenced!"}"#,
+    )
+    .unwrap();
+    let (sh_c, _, _) = cli(
+        &repo,
+        &home,
+        &["distill", "--submit-file", sh_file.to_str().unwrap()],
+    );
+    assert_eq!(
+        sh_c, 1,
+        "CLI distill --submit-file must refuse shadowing an active global lesson"
+    );
+
+    let (_, sel1, _) = cli(&repo, &home, &["select", "--files", "src/store.rs"]);
+    assert!(sel1
+        .get("lessons")
+        .and_then(JsonValue::as_array)
+        .is_some_and(|a| a
+            .iter()
+            .any(|x| x.get("id") == Some(&JsonValue::Str("lsn_global_keep".into())))));
+
+    // Pass 2 Finding 3 [HIGH]: `/* ok */ x = 1; /* end */` is CODE -> TARGETED_TEST_REQUIRED
+    fs::write(
+        repo.join("src/store.rs"),
+        "pub fn f(mut x: i32) -> i32 { /* ok */ x = 1; /* end */ x }\n",
+    )
+    .unwrap();
+    let (_, tp_blk, _) = cli(&repo, &home, &["test-plan", "--files", "src/store.rs"]);
+    assert_eq!(
+        tp_blk.get("verdict"),
+        Some(&JsonValue::Str("TARGETED_TEST_REQUIRED".into()))
+    );
+    git_run(&repo, &["checkout", "--", "src/store.rs"]);
+
+    // Pass 2 Finding 4 [MEDIUM]: pure `git mv` of a code file -> TARGETED_TEST_REQUIRED
+    git_run(&repo, &["mv", "src/other.rs", "src/other_renamed.rs"]);
+    let (_, tp_ren, _) = cli(&repo, &home, &["test-plan"]);
+    assert_eq!(
+        tp_ren.get("verdict"),
+        Some(&JsonValue::Str("TARGETED_TEST_REQUIRED".into()))
     );
 }

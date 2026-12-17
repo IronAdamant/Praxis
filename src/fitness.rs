@@ -267,7 +267,7 @@ pub fn evaluate_gates(
     let gl = avg(coh, gp) - avg(base, gp);
     let rec_ok =
         !ks.is_empty() && br > 0.0 && round6(cr) <= round6((1.0 - g.min_recurrence_drop) * br);
-    let g1 = hon && (rec_ok || round6(gl) >= round6(g.min_gen1_lift));
+    let g1 = hon && (round6(gl) >= round6(g.min_gen1_lift) || (rec_ok && round6(gl) >= 0.0));
     (!g1).then(|| rs.push(format!("gate1: hon={hon} lift={:.4}", round6(gl))));
     let (ck, bk) = (opts(coh, kill_r), opts(base, kill_r));
     let md = g.max_mutation_kill_drop;
