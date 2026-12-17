@@ -4,14 +4,14 @@ use std::collections::BTreeMap;
 use std::error::Error;
 use std::fmt;
 
-use crate::sigillum_core::{self, Scheme};
 use crate::velum::json::{JsonError, JsonValue};
 use crate::velum::os_tools::ToolLedgerState;
+use crate::velum::stamp::{self, Scheme};
 use crate::velum::unicode::{tombstone_canonical, tombstone_hash};
 
-/// Expected combined CRLF-normalized SHA-256 stamp of verbatim `src/velum/` (12 files).
+/// Expected combined CRLF-normalized SHA-256 stamp of verbatim `src/velum/` (32 files).
 pub const VELUM_EXPECTED_STAMP: &str =
-    "4cd19e258ff4f44440be2073f1c88e53e89a7644d1610590716f32e80b831aae";
+    "352250cb82fbb047a5ade911cf73ff6a960dd879fd8d386ddd45530fc0599aa8";
 pub const SCHEMA_VERSION: u32 = 1;
 pub const MAX_WAL_FRAME_BYTES: usize = 1024 * 1024;
 pub const MAX_LESSON_BODY_BYTES: usize = 1200;
@@ -326,9 +326,9 @@ impl WalRecord {
     }
 }
 
-/// Canonical `sha256-c1` stamp over UTF-8 text via verbatim `sigillum_core`.
+/// Canonical `sha256-c1` stamp over UTF-8 text via verbatim `velum::stamp`.
 pub fn c1_stamp(text: &str) -> String {
-    sigillum_core::hash(text.as_bytes(), Scheme::C1)
+    stamp::hash(text.as_bytes(), Scheme::C1)
         .expect("UTF-8")
         .to_string()
 }

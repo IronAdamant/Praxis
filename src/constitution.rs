@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use crate::path_norm::is_symlink_or_reparse;
 use crate::schema::{ErrorCode, PraxisError};
-use crate::sigillum_core::{self, Scheme, Stamp};
 use crate::velum::json::JsonValue;
 use crate::velum::os_tools::{probe_binary, run_with_deadline, ToolLedgerState};
+use crate::velum::stamp::{self, Scheme, Stamp};
 use crate::velum::toml::{self, TomlValue};
 
 #[path = "constitution_schema.rs"]
@@ -43,7 +43,7 @@ pub fn default_toml() -> String {
     Constitution::default().to_toml_string()
 }
 pub fn compute_stamp(raw: &str) -> String {
-    let st = sigillum_core::hash(raw.as_bytes(), Scheme::C1).expect("UTF-8");
+    let st = stamp::hash(raw.as_bytes(), Scheme::C1).expect("UTF-8");
     st.to_string()
 }
 
@@ -109,7 +109,7 @@ fn load_layer(
         ));
     }
     let exp = Stamp::parse(fs::read_to_string(&sp)?.trim()).map_err(|e| tamp(e.0, &sp))?;
-    let v = sigillum_core::verify(raw.as_bytes(), &exp).map_err(|e| tamp(e.to_string(), &tp))?;
+    let v = stamp::verify(raw.as_bytes(), &exp).map_err(|e| tamp(e.to_string(), &tp))?;
     if !v.matches {
         return Err(tamp(format!("stamp mismatch: {exp} != {}", v.actual), &tp));
     }
@@ -155,7 +155,7 @@ pub fn verify_constitution_sig(tp: &Path, sp: &Path, ap: &Path) -> Result<(), Pr
         }
     }
     let raw = fs::read(tp).map_err(|e| tamp(e.to_string(), tp))?;
-    let c1 = sigillum_core::canonicalise(&raw, Scheme::C1).map_err(|e| tamp(e.to_string(), tp))?;
+    let c1 = stamp::canonicalise(&raw, Scheme::C1).map_err(|e| tamp(e.to_string(), tp))?;
     let stxt = fs::read_to_string(ap).map_err(|e| tamp(e.to_string(), ap))?;
     let has_pr = stxt
         .lines()

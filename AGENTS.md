@@ -7,9 +7,8 @@ Praxis (`praxis`, `praxis-mcp`) is a standalone, zero-dependency, pure-`std` Rus
 1. **Zero external dependencies:** `[dependencies]`, `[dev-dependencies]`, and `[build-dependencies]` stay empty; `Cargo.lock` contains strictly 1 package (`praxis`).
 2. **Rust toolchain:** Rust `1.83.0` (`edition = "2021"`).
 3. **Memory safety:** `#![deny(unsafe_code)]` on `src/lib.rs`, `#[forbid(unsafe_code)]` on every module except `src/oslock.rs`, and `#![forbid(unsafe_code)]` on `src/main.rs` and `src/praxis_mcp.rs`.
-4. **Verbatim embedded cores (never edit):**
-   - `src/velum/` (12 files verbatim from `Velum/src/velum_core/`)
-   - `src/sigillum_core.rs` (verbatim from `Sigillum/src/sigillum_core.rs`)
+4. **Verbatim embedded core (never edit):**
+   - `src/velum/` (32 files verbatim from `Velum/src/velum_core/`, including `stamp.rs` for canonical `sha256-c1` stamps)
 5. **Zero-LLM, zero-network core:** All selection, attribution, fitness, promotion, auto-revert, and replay decisions are 100% deterministic.
 6. **Read-side non-creation (#153):** Read-only operations (`select`, `inspect`, `test-plan`, `replay`, `doctor`, `ready`, `stats`) must never create `.praxis/`, lockfiles, or directories in untouched repositories.
 7. **Lock-free Git hygiene (#144):** Every read-only `git` invocation passes `--no-optional-locks` and sets `GIT_OPTIONAL_LOCKS=0`.

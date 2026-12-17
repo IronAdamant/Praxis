@@ -393,7 +393,7 @@ mod tests {
     use crate::constitution::{write_initial_constitution, Constitution};
     use crate::schema::{Episode, WalRecord};
     use crate::store::{append_records, compact_store, init_store};
-    use crate::velum::crypto::random_hex;
+    use crate::velum::crypto::id_hex;
 
     fn js<'a>(v: &'a JsonValue, k: &str) -> &'a str {
         v.get(k).and_then(JsonValue::as_str).unwrap()
@@ -411,7 +411,7 @@ mod tests {
 
     #[test]
     fn ready_and_doctor_all_five_states_headroom_and_symlinks() {
-        let base = std::env::temp_dir().join(format!("praxis-doc-{}", random_hex(6)));
+        let base = std::env::temp_dir().join(format!("praxis-doc-{}", id_hex(6)));
         let (repo, glob) = (base.join("repo"), base.join("glob"));
         fs::create_dir_all(&repo).unwrap();
         let proj = repo.join(".praxis");

@@ -28,7 +28,7 @@ Praxis gives coding assistants a small, strict, mechanical feedback loop in a si
 
 - **Zero external dependencies:** `[dependencies]`, `[dev-dependencies]`, and `[build-dependencies]` are all empty; `Cargo.lock` contains strictly `1` package (`praxis`), enforced by `tests/zero_deps.rs`.
 - **Toolchain & safety:** Rust `1.83+` (`edition = "2021"`), MIT licensed. `#![deny(unsafe_code)]` on `src/lib.rs`, `#[forbid(unsafe_code)]` on every module except `src/oslock.rs`, and `#![forbid(unsafe_code)]` on `src/main.rs` and `src/praxis_mcp.rs`.
-- **Verified verbatim cores:** Embeds `Velum/src/velum_core/` (`src/velum/`, verified by `tests/velum_copy.rs`) and `Sigillum/src/sigillum_core.rs` (`src/sigillum_core.rs`, verified by `tests/sigillum_copy.rs`).
+- **Verified verbatim core:** Embeds `Velum/src/velum_core/` (`src/velum/`, 32 files including `stamp.rs` for `sha256-c1` stamps, verified by `tests/velum_copy.rs` and `velum embed-check`).
 - **Zero-LLM, zero-network core:** 100% deterministic selection, attribution, fitness scoring, promotion, auto-revert, and JSONL replay.
 - **Read-side non-creation (`#153`) & lock-free Git (`#144`):** Read-only operations (`select`, `inspect`, `test-plan`, `replay`, `doctor`, `ready`, `stats`) never create `.praxis/` or lockfiles in untouched repos, and every read-only `git` call passes `--no-optional-locks` with `GIT_OPTIONAL_LOCKS=0`.
 - **Streaming & bounded command capture:** `praxis run` drains stdout/stderr concurrently with a `2 MiB` head+tail memory cap per stream (preserving early headers and final test-runner summaries) and streams live output in `--human` mode.

@@ -10,7 +10,7 @@ use praxis::constitution::{
 };
 use praxis::mcp::{Access, PraxisMcpServer};
 use praxis::schema::ErrorCode;
-use praxis::velum::crypto::random_hex;
+use praxis::velum::crypto::id_hex;
 use praxis::velum::json::JsonValue;
 use praxis::velum::os_tools::{probe_binary, ToolLedgerState};
 
@@ -24,7 +24,7 @@ impl TempDir {
         let dir = std::env::temp_dir().join(format!(
             "praxis_cl_{tag}_{}_{n}_{}",
             std::process::id(),
-            random_hex(4)
+            id_hex(4)
         ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create temp dir");

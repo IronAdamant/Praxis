@@ -8,7 +8,7 @@ use praxis::git_util;
 use praxis::reject::{format_lessons_plain, plain_status, reject_lesson};
 use praxis::schema::{ErrorCode, Lesson, PraxisError};
 use praxis::store;
-use praxis::velum::crypto::random_hex;
+use praxis::velum::crypto::{id_hex, random_hex};
 use praxis::velum::json::JsonValue::{self, Array, Bool, Int, Str};
 
 use crate::cli_args::{Command, Opts, OutputMode};
@@ -56,7 +56,9 @@ pub fn cmd_approve(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
         .get(id)
         .map(Lesson::text_stamp)
         .unwrap_or_default();
-    let code = random_hex(3).to_ascii_uppercase();
+    let code = random_hex(3)
+        .unwrap_or_else(|_| id_hex(3))
+        .to_ascii_uppercase();
     let who = current_os_user();
     let ts = now_ms();
     let mut term = StdioTerminal;

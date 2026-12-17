@@ -1,9 +1,9 @@
 use super::*;
-use crate::velum::crypto::random_hex;
+use crate::velum::crypto::id_hex;
 use std::process::Command;
 
 fn mk_repo(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("praxis_orc_{tag}_{}", random_hex(6)));
+    let d = std::env::temp_dir().join(format!("praxis_orc_{tag}_{}", id_hex(6)));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(d.join("src")).unwrap();
     let m = "[package]\nname = \"d\"\nversion = \"0.1.0\"\n[dependencies]\n";
@@ -121,7 +121,7 @@ fn real_builtins_defects_symlinks_timeout_and_quarantine() {
 
     #[cfg(unix)]
     {
-        let ext = std::env::temp_dir().join(format!("praxis_ext_{}", random_hex(6)));
+        let ext = std::env::temp_dir().join(format!("praxis_ext_{}", id_hex(6)));
         fs::write(&ext, "s").unwrap();
         std::os::unix::fs::symlink(&ext, clean.join("src/esc.rs")).unwrap();
         let sp = custom_pack(

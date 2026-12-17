@@ -30,7 +30,7 @@ use praxis::store::{
     append_records, init_store, inspect_store_health, load_readonly, load_readonly_strict,
 };
 use praxis::test_plan::{compute_test_plan, TestPlanRequest, TestPolicyVerdict};
-use praxis::velum::crypto::random_hex;
+use praxis::velum::crypto::id_hex;
 use praxis::velum::json::JsonValue;
 use praxis::velum::unicode::strip_invisible;
 
@@ -44,7 +44,7 @@ impl TempDir {
         let p = std::env::temp_dir().join(format!(
             "praxis-adv-{tag}-{}-{n}-{}",
             std::process::id(),
-            random_hex(4)
+            id_hex(4)
         ));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).expect("create temp dir");

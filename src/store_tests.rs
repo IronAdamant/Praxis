@@ -1,6 +1,6 @@
 use super::*;
 use crate::schema::{Episode, Lesson};
-use crate::velum::crypto::random_hex;
+use crate::velum::crypto::id_hex;
 use std::process::Command;
 
 fn ep(n: u64) -> WalRecord {
@@ -58,7 +58,7 @@ fn store_full_lifecycle_crash_concurrency_and_symlinks() {
         Some(pb("C:\\L").join("praxis"))
     );
 
-    let root = std::env::temp_dir().join(format!("praxis-st-{}", random_hex(6)));
+    let root = std::env::temp_dir().join(format!("praxis-st-{}", id_hex(6)));
     fs::create_dir_all(&root).unwrap();
     let mut gc = Command::new("git");
     gc.args(["init", "-q"]).current_dir(&root);

@@ -47,8 +47,6 @@ pub mod schema;
 #[forbid(unsafe_code)]
 pub mod select;
 #[forbid(unsafe_code)]
-pub mod sigillum_core;
-#[forbid(unsafe_code)]
 pub mod store;
 #[forbid(unsafe_code)]
 pub mod test_plan;

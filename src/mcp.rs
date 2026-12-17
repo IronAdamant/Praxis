@@ -350,7 +350,7 @@ mod tests {
     use super::*;
     use crate::schema::{Lesson, LessonState, WalRecord};
     use crate::store::append_records;
-    use crate::velum::crypto::random_hex;
+    use crate::velum::crypto::id_hex;
     use crate::velum::unicode::strip_invisible;
     use std::fs;
 
@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn wire_budgets_read_only_cli_and_breakout_fencing() {
-        let dir = std::env::temp_dir().join(format!("praxis-mcp-b-{}", random_hex(6)));
+        let dir = std::env::temp_dir().join(format!("praxis-mcp-b-{}", id_hex(6)));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::velum::crypto::random_hex;
+use crate::velum::crypto::id_hex;
 
 fn write_fixture(base: &Path, rel: &str, body: impl AsRef<[u8]>) {
     let path = base.join(rel);
@@ -17,7 +17,7 @@ fn status_of(snap: &SuiteSnapshot, tool: &str) -> ToolStatus {
 
 #[test]
 fn readonly_non_creation_all_siblings_and_honest_states() {
-    let base = std::env::temp_dir().join(format!("praxis_s_{}", random_hex(8)));
+    let base = std::env::temp_dir().join(format!("praxis_s_{}", id_hex(8)));
     let (dir, ext) = (base.join("repo"), base.join("ext"));
     fs::create_dir_all(&dir).unwrap();
 

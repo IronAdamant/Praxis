@@ -17,9 +17,9 @@ use praxis::path_norm::{
 };
 use praxis::replay::replay_jsonl;
 use praxis::schema::{c1_stamp, ErrorCode, Lesson, OraclePack};
-use praxis::sigillum_core::{self, Scheme, Stamp};
-use praxis::velum::crypto::random_hex;
+use praxis::velum::crypto::id_hex;
 use praxis::velum::json::JsonValue;
+use praxis::velum::stamp::{self, Scheme, Stamp};
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -31,7 +31,7 @@ impl TempDir {
         let p = std::env::temp_dir().join(format!(
             "praxis-winpath-{tag}-{}-{n}-{}",
             std::process::id(),
-            random_hex(4)
+            id_hex(4)
         ));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).expect("create temp dir");
@@ -311,11 +311,11 @@ fn crlf_vs_lf_sha256_c1_parity_across_entities_and_replay() {
     // Sigillum core c1 canonicalization: LF vs CRLF vs CR vs UTF-8 BOM + trailing spaces
     let lf = "alpha = 1\nbeta = 2\n";
     let crlf = "\u{FEFF}alpha = 1  \r\nbeta = 2\t\r\n\r\n";
-    let h_lf = sigillum_core::hash(lf.as_bytes(), Scheme::C1).unwrap();
-    let h_crlf = sigillum_core::hash(crlf.as_bytes(), Scheme::C1).unwrap();
+    let h_lf = stamp::hash(lf.as_bytes(), Scheme::C1).unwrap();
+    let h_crlf = stamp::hash(crlf.as_bytes(), Scheme::C1).unwrap();
     assert_eq!(h_lf, h_crlf);
     assert!(
-        sigillum_core::verify(crlf.as_bytes(), &Stamp::parse(&h_lf.to_string()).unwrap())
+        stamp::verify(crlf.as_bytes(), &Stamp::parse(&h_lf.to_string()).unwrap())
             .unwrap()
             .matches
     );

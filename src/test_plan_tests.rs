@@ -1,11 +1,11 @@
 use super::*;
 use crate::oracle::builtin_oracle_packs;
-use crate::velum::crypto::random_hex;
+use crate::velum::crypto::id_hex;
 use std::fs;
 use std::process::{Command, Stdio};
 
 fn mk_repo(tag: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join(format!("praxis_tp_{tag}_{}", random_hex(6)));
+    let d = std::env::temp_dir().join(format!("praxis_tp_{tag}_{}", id_hex(6)));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(d.join("src")).unwrap();
     fs::write(d.join("src/a.rs"), "pub fn a() -> i32 { 1 }\n").unwrap();

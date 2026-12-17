@@ -306,7 +306,7 @@ pub(super) fn resolve_config(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::velum::crypto::random_hex;
+    use crate::velum::crypto::id_hex;
 
     #[test]
     fn env_and_file_group_filtering_and_safe_fallbacks() {
@@ -337,7 +337,7 @@ mod tests {
             assert!(fb.notice.is_some(), "expected notice for {bad}");
         }
 
-        let dir = std::env::temp_dir().join(format!("praxis-grp-{}", random_hex(6)));
+        let dir = std::env::temp_dir().join(format!("praxis-grp-{}", id_hex(6)));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
@@ -383,7 +383,7 @@ mod tests {
                 .map(Into::into)
                 .collect()
         };
-        let dir = std::env::temp_dir().join(format!("praxis-mcp-io-{}", random_hex(6)));
+        let dir = std::env::temp_dir().join(format!("praxis-mcp-io-{}", id_hex(6)));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 

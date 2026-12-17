@@ -2,7 +2,7 @@ use super::*;
 use crate::activation::BY_PERSON;
 use crate::oracle::builtin_oracle_packs;
 use crate::schema::{Activation, ModelStats};
-use crate::velum::crypto::random_hex;
+use crate::velum::crypto::id_hex;
 use crate::velum::unicode::strip_invisible;
 use std::fs;
 use std::process::Command;
@@ -155,7 +155,7 @@ fn select_gates_active_on_is_active_offers_candidates_and_empty_brief() {
     assert!(bench.lessons.len() <= 5);
 
     // Anchor check against git HEAD
-    let dir = std::env::temp_dir().join(format!("praxis_sel_{}", random_hex(6)));
+    let dir = std::env::temp_dir().join(format!("praxis_sel_{}", id_hex(6)));
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(dir.join("src/live.rs"), "pub fn live() {}\n").unwrap();
     let git = |a: &str| {

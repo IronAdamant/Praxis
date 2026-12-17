@@ -453,7 +453,7 @@ fn non_verbatim_source_modules_obey_500_code_line_ceiling() {
             .expect("strip manifest prefix")
             .to_string_lossy()
             .replace('\\', "/");
-        if rel.starts_with("src/velum/") || rel == "src/sigillum_core.rs" {
+        if rel.starts_with("src/velum/") {
             continue;
         }
         let content =

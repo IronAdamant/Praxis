@@ -19,7 +19,7 @@ use praxis::schema::{
     Activation, ErrorCode, Lesson, LessonState, OracleKind, OraclePack, ToolStatus, WalRecord,
 };
 use praxis::store::{append_records, load_readonly};
-use praxis::velum::crypto::random_hex;
+use praxis::velum::crypto::id_hex;
 use praxis::velum::json::JsonValue;
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -32,7 +32,7 @@ impl TempDir {
         let d = std::env::temp_dir().join(format!(
             "praxis_r6_{tag}_{}_{n}_{}",
             std::process::id(),
-            random_hex(4)
+            id_hex(4)
         ));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();

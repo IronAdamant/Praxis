@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use praxis::velum::crypto::random_hex;
+use praxis::velum::crypto::id_hex;
 use praxis::velum::json::JsonValue;
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -18,7 +18,7 @@ impl TempDir {
         let dir = std::env::temp_dir().join(format!(
             "praxis_ro_{tag}_{}_{n}_{}",
             std::process::id(),
-            random_hex(4)
+            id_hex(4)
         ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).expect("create temp dir");

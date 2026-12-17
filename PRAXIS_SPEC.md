@@ -20,7 +20,7 @@
 - **Memory safety:** `#![forbid(unsafe_code)]` on every crate root except the isolated OS file-locking module `src/oslock.rs` (matching `Libellus` and `Adsertio`).
 - **Verbatim cryptographic cores:**
   - Embeds `Velum/src/velum_core/` verbatim at `src/velum/` (verified against `Velum` `conformance/core-stamps.txt` in `tests/velum_copy.rs`) for 30-rule ReDoS-proof secret redaction, `<stored-data>` prompt-injection fencing, strict JSON/TOML parsing, NFKC Unicode normalization + tombstones, CRC32C/SHA-256/UUIDv7, 5-state `ToolLedgerState`, and MCP stdio framing.
-  - Embeds `Sigillum/src/sigillum_core.rs` verbatim at `src/sigillum_core.rs` (verified in `tests/sigillum_copy.rs`) for canonical `sha256-c1` stamps across macOS/Linux/Windows.
+  - Embeds `Velum/src/velum_core/` verbatim at `src/velum/` (32 files including `stamp.rs` for canonical `sha256-c1` stamps across macOS/Linux/Windows, verified in `tests/velum_copy.rs` and `velum embed-check`).
 - **Zero-LLM core:** Praxis never calls an LLM and never makes network calls. Every selection, attribution, fitness score, promotion, auto-revert, and replay decision is 100% deterministic.
 - **Read-side non-creation (`#153`):** Read-only calls (`select`, `inspect`, `test-plan`, `replay`, `doctor`, `ready`, `stats`) MUST NEVER create `.praxis/`, lockfiles, or directories in untouched repositories.
 - **Lock-free Git hygiene (`#144`):** Every read-only `git` subprocess MUST pass `--no-optional-locks` and `GIT_OPTIONAL_LOCKS=0`.
@@ -44,7 +44,7 @@ Praxis is **strictly read-only** toward all sibling tool stores. It never duplic
 | Cross-project bitemporal memory / skills | `Mnema` | Emits optional `SKILL.md` draft/tombstone exports; never mutates `~/.mnema` directly |
 | Live locks / waves / hand-backs | `CoordinationHub` | Read-only optional ingest of `seam_defect` counts |
 | Process supervision | `Vigil` | None (orthogonal) |
-| Integrity seals / OpenSSH verify-sig | `Sigillum` | Verbatim `sigillum_core.rs` + `sigillum verify-sig` / `ssh-keygen -Y` for Constitution unlock |
+| Integrity seals / OpenSSH verify-sig | `Sigillum` | Verbatim `velum::stamp` + `sigillum verify-sig` / `ssh-keygen -Y` for Constitution unlock |
 | Security / redaction / fencing / MCP core | `Velum` | Verbatim `src/velum/` |
 | **Episode attribution, multi-objective RSI fitness, canary promotion/auto-revert, sub-agent lesson routing, reusable oracle packs, survivor-driven minimal test policy** | **Praxis (Backend #14)** | **Sole owner** |
 
@@ -484,7 +484,7 @@ praxis/
     main.rs                      # CLI dispatch & exit codes
     praxis_mcp.rs                # dedicated praxis-mcp binary entrypoint
     velum/                       # verbatim Velum src/velum_core/ (12 files, SHA-256 locked)
-    sigillum_core.rs             # verbatim Sigillum src/sigillum_core.rs (SHA-256 locked)
+    velum/                       # verbatim Velum src/velum_core/ (32 files, SHA-256 locked, incl. stamp.rs)
     oslock.rs                    # isolated unsafe OS flock / LockFileEx + Ring-1 readonly fallback
     git_util.rs                  # --no-optional-locks git runner, tree hashing, diff hunk parser
     path_norm.rs                 # NTFS case/dot/space/ADS/\\?\ + symlink refusal + 260-char guard
@@ -517,7 +517,7 @@ praxis/
 
 ### Swarm Wave Plan (Zero Overlapping `write_set`s)
 - **Wave 0a (Frozen Seam Scaffold — 1 fast builder, establishes compilable types before parallel fan-out):**
-  - `builder-scaffold`: `Cargo.toml`, `rust-toolchain.toml`, `src/velum/` (copied verbatim from existing local macOS sibling clone `../Velum/src/velum_core/`, verified with `velum embed-check`), `src/sigillum_core.rs` (copied verbatim from existing local macOS sibling clone `../Sigillum/src/sigillum_core.rs`, verified with `sigillum embed-check`), `src/schema.rs`
+  - `builder-scaffold`: `Cargo.toml`, `rust-toolchain.toml`, `src/velum/` (copied verbatim from `Velum/src/velum_core/`, 32 files including `stamp.rs`, verified with `velum embed-check`), `src/schema.rs`
 - **Wave 0b (Foundation — 3 parallel builders, all `cargo check`-clean against Wave 0a):**
   - `builder-os`: `src/oslock.rs`, `src/path_norm.rs`, `src/git_util.rs`
   - `builder-store`: `src/constitution.rs`, `src/store.rs`

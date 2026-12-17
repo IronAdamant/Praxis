@@ -286,14 +286,14 @@ pub(super) fn do_evaluate(paths: &StorePaths, a: &JsonValue) -> TRes {
 #[cfg(test)]
 mod tests {
     use super::super::{Access, PraxisMcpServer};
-    use crate::velum::crypto::random_hex;
+    use crate::velum::crypto::id_hex;
     use crate::velum::json::JsonValue;
     use std::fs;
     use std::path::PathBuf;
     use std::process::{Command, Stdio};
 
     fn mk_repo(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("praxis-mcpt-{tag}-{}", random_hex(6)));
+        let d = std::env::temp_dir().join(format!("praxis-mcpt-{tag}-{}", id_hex(6)));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("src")).unwrap();
         fs::write(
@@ -353,7 +353,7 @@ mod tests {
         let glob = repo
             .parent()
             .unwrap()
-            .join(format!("praxis-g-{}", random_hex(6)));
+            .join(format!("praxis-g-{}", id_hex(6)));
         let mut srv = PraxisMcpServer::new(Some(repo.clone()), Access::ReadWrite)
             .with_store_dirs(Some(repo.join(".praxis")), Some(glob.clone()))
             .with_env(None, None, "praxis_", false);
@@ -504,7 +504,7 @@ mod tests {
         let nogit = repo
             .parent()
             .unwrap()
-            .join(format!("praxis-nogit-{}", random_hex(6)));
+            .join(format!("praxis-nogit-{}", id_hex(6)));
         fs::create_dir_all(&nogit).unwrap();
         let mut ngsrv = PraxisMcpServer::new(Some(nogit.clone()), Access::ReadWrite)
             .with_store_dirs(Some(nogit.join(".praxis")), Some(glob.clone()))
