@@ -205,6 +205,17 @@ pub fn validate_and_prepare_lesson(
     if let Some(p) = st.lessons.get(&d.id) {
         let lr = c.revert.reverts_before_tombstone;
         chk!(p.state != Tombstoned && p.telemetry.revert_count < lr => TombstonedPattern, "tomb");
+        chk!(
+            !p.is_active()
+                && !matches!(
+                    p.state,
+                    LessonState::Ratified | LessonState::Canary | LessonState::Graduated
+                )
+            => GateFailed,
+            "cannot overwrite {} lesson '{}'; revert via CLI first or use a new id",
+            p.state.as_str(),
+            p.id
+        );
         if p.state == Reverted {
             (d.version, d.supersedes) = (p.version + 1, Some(p.id.clone()));
             d.telemetry.revert_count = p.telemetry.revert_count;

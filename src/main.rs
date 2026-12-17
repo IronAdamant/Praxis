@@ -252,10 +252,14 @@ fn cmd_oracle(ctx: &EnvCtx, act: OracleAction, o: &Opts) -> Res<(i32, JsonValue)
             let mut obj = res.to_json();
             obj.set_key("recorded", Bool(o.record));
             if o.record {
-                let mut up = p.clone();
-                orc::apply_oracle_run_telemetry(&mut up, &res);
-                ctx.append(&[WalRecord::UpsertOracle(up.clone())])?;
-                obj.set_key("oracle_state", up.state.to_json());
+                let id = p.id.clone();
+                let (_, st) = store::transact(&ctx.project_dir, ctx.git_root.as_deref(), |cur| {
+                    let mut up = cur.oracles.get(&id).cloned().unwrap_or_else(|| p.clone());
+                    orc::apply_oracle_run_telemetry(&mut up, &res);
+                    let s = up.state;
+                    Ok((vec![WalRecord::UpsertOracle(up)], s))
+                })?;
+                obj.set_key("oracle_state", st.to_json());
             }
             let bad = !res.passed || res.caught_defect || res.quarantined;
             Ok((i32::from(bad), obj))
@@ -294,8 +298,16 @@ fn cmd_inspect(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
         idf.is_none_or(|i| e.id == i || e.injected_lessons.iter().any(|r| r.id == i))
     };
     let loc = &m.local;
-    let eit = loc.episodes.iter().filter(eok);
-    let eps: Vec<_> = eit.map(Episode::to_json).collect();
+    let all_eps: Vec<_> = loc.episodes.iter().filter(eok).collect();
+    let episodes_total = all_eps.len();
+    let limit = o.limit.unwrap_or(20).clamp(1, 100);
+    let offset = o.offset.unwrap_or(0);
+    let eps: Vec<_> = all_eps
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(Episode::to_json)
+        .collect();
     let (mut can, mut lift) = (Vec::new(), Vec::new());
     for l in lm.values() {
         if l.state == LessonState::Canary && idf.is_none_or(|i| l.id == i) {
@@ -316,7 +328,7 @@ fn cmd_inspect(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     let lj = Array(ls.into_iter().map(Lesson::to_json).collect());
     let tj = Array(tm.values().map(Tombstone::to_json).collect());
     let cj = Array(loc.pending_clusters.values().map(|c| c.to_json()).collect());
-    let mut j = jobj! { "summary": sum, "episodes": Array(eps), "lessons": lj, "canary_progress": Array(can), "tombstones": tj, "pending_clusters": cj, "lift_table": Array(lift) };
+    let mut j = jobj! { "summary": sum, "episodes": Array(eps), "episodes_total": Int(episodes_total as i64), "limit": Int(limit as i64), "offset": Int(offset as i64), "lessons": lj, "canary_progress": Array(can), "tombstones": tj, "pending_clusters": cj, "lift_table": Array(lift) };
     if l_empty {
         j.set_key(
             "why_empty",

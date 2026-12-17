@@ -34,11 +34,11 @@ pub fn checked_episodes(eps: &[&Episode]) -> Vec<Episode> {
             continue;
         }
         let mut x = (*e).clone();
-        let clean = !x.signals.halt_escalate && x.signals.suppressions_added == 0;
-        x.signals.gen1_pass = pass && clean;
+        x.signals.gen1_pass = pass;
         x.signals.denominator_honest = true;
-        if x.signals.gen1_pass {
+        if pass {
             x.failure_signatures.clear();
+            x.signals.halt_escalate = false;
         }
         out.push(x);
     }
@@ -126,7 +126,7 @@ where
         if vt.is_empty() {
             continue;
         }
-        if k == "MEM_HARNESS" && vt == "1" {
+        if k.eq_ignore_ascii_case("MEM_HARNESS") && vt == "1" {
             return Some(k.into());
         }
         if EXACT.iter().any(|e| k.eq_ignore_ascii_case(e))

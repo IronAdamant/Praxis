@@ -113,9 +113,15 @@ fn load_layer(
     if !v.matches {
         return Err(tamp(format!("stamp mismatch: {exp} != {}", v.actual), &tp));
     }
+    let with_tp = |mut e: PraxisError| {
+        if e.path.is_none() {
+            e.path = Some(tp.display().to_string());
+        }
+        e
+    };
     let c = match base {
-        Some(g) => apply_project_overlay_toml(g, &raw)?,
-        None => Constitution::from_toml_str(&raw)?,
+        Some(g) => apply_project_overlay_toml(g, &raw).map_err(with_tp)?,
+        None => Constitution::from_toml_str(&raw).map_err(with_tp)?,
     };
     let mut layer_sig_ok = false;
     let p2 = dir.parent().unwrap_or(dir).join(".agent/allowed_signers");
@@ -134,7 +140,10 @@ fn load_layer(
     }
     // An unsigned global rules file cannot weaken protections below built-in defaults.
     if base.is_none() && !layer_sig_ok {
-        Constitution::default().check_mono(&c)?;
+        Constitution::default().check_mono(&c).map_err(|mut e| {
+            e.path = Some(tp.display().to_string());
+            e
+        })?;
     }
     Ok((c, Some(actual)))
 }

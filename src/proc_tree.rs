@@ -29,10 +29,13 @@ fn run_kill_helper_bounded(mut cmd: Command, max_wait: Duration) {
     }
 }
 
-fn kill_tree(child: &mut Child) {
+fn kill_tree(child: &mut Child, #[cfg(windows)] job: &mut Option<crate::oslock::ChildJob>) {
     let pid = child.id();
     #[cfg(windows)]
     {
+        if let Some(j) = job.as_mut() {
+            j.terminate();
+        }
         let taskkill = std::env::var_os("SystemRoot")
             .map(|r| {
                 std::path::PathBuf::from(r)
@@ -57,8 +60,8 @@ fn kill_tree(child: &mut Child) {
 }
 
 /// Run `argv` in `cwd` with a hard timeout; on expiry kill the whole child process tree
-/// (Windows `taskkill /F /T /PID`; Unix process group `kill -KILL -<pgid>`) and return
-/// without blocking on pipe readers past the deadline.
+/// (Windows Job Object + `taskkill /F /T /PID`; Unix process group `kill -KILL -<pgid>`) and
+/// return without blocking on pipe readers past the deadline.
 pub fn run_cmd_bounded(
     cwd: &Path,
     argv: &[String],
@@ -82,6 +85,8 @@ pub fn run_cmd_bounded(
         c.process_group(0);
     }
     let mut ch = c.spawn().map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let mut job = crate::oslock::ChildJob::attach(&ch);
     let mut ep = ch.stderr.take();
     let (done_tx, done_rx) = mpsc::channel();
     let eh = thread::spawn(move || {
@@ -101,6 +106,9 @@ pub fn run_cmd_bounded(
             return Ok((s.code().unwrap_or(-1), false, msg));
         }
         if Instant::now() >= dl {
+            #[cfg(windows)]
+            kill_tree(&mut ch, &mut job);
+            #[cfg(not(windows))]
             kill_tree(&mut ch);
             // Wait briefly for stderr EOF after tree termination, then detach so an
             // escaped descendant holding the pipe can never block past the timeout.

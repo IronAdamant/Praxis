@@ -87,16 +87,39 @@ impl TestPlanResult {
     }
 }
 
-fn is_comment(t: &str) -> bool {
-    t.is_empty()
-        || ["//", "#", "/*", "*", "*/", "--"]
-            .iter()
-            .any(|p| t.starts_with(p))
+const C_LIKE_EXTS: &str =
+    "rs c h cc cpp cxx hpp js jsx ts tsx mjs cjs go java kt kts cs swift zig scala dart proto css scss less";
+const HASH_EXTS: &str =
+    "py pyi sh bash zsh fish rb pl pm r yaml yml toml ini cfg conf mk dockerfile ps1 psm1 psd1 tf hcl nix ex exs";
+const DASH_EXTS: &str = "sql lua hs elm ada vhdl";
+
+fn is_comment_line(path: &str, t: &str) -> bool {
+    if t.is_empty() {
+        return true;
+    }
+    let norm = path.replace('\\', "/");
+    let base = norm.rsplit('/').next().unwrap_or(&norm);
+    let blo = base.to_ascii_lowercase();
+    let ext = Path::new(base)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if C_LIKE_EXTS.split(' ').any(|x| x == ext) {
+        return t.starts_with("//") || (t.starts_with("/*") && t.ends_with("*/") && t.len() >= 4);
+    }
+    if HASH_EXTS.split(' ').any(|x| x == ext) || matches!(blo.as_str(), "makefile" | "dockerfile") {
+        return t.starts_with('#') && !t.starts_with("#!");
+    }
+    if DASH_EXTS.split(' ').any(|x| x == ext) {
+        return t.starts_with("--");
+    }
+    false
 }
 
-fn is_pub_sig_or_branch(line: &str) -> bool {
+fn is_pub_sig_or_branch(path: &str, line: &str) -> bool {
     let t = line.trim();
-    !is_comment(t)
+    !is_comment_line(path, t)
         && (PUB_PFX.split(';').any(|p| t.starts_with(p))
             || BRANCH_TOK.split(';').any(|tok| t.contains(tok))
             || matches!(t, "else {" | "else:" | "loop {"))
@@ -110,10 +133,10 @@ fn collect_hunk_targets(hunks: &[DiffFileHunk]) -> (Vec<String>, Vec<String>) {
         }
         for (ln, text) in &h.added_lines {
             let loc = format!("{}:{ln}", h.path);
-            if !is_comment(text.trim()) {
+            if !is_comment_line(&h.path, text.trim()) {
                 all.push(loc.clone());
             }
-            if is_pub_sig_or_branch(text) {
+            if is_pub_sig_or_branch(&h.path, text) {
                 sb.push(loc);
             }
         }
@@ -125,25 +148,38 @@ fn collect_hunk_targets(hunks: &[DiffFileHunk]) -> (Vec<String>, Vec<String>) {
     (sb, all)
 }
 
-/// True when the unified diff contains any added or removed non-comment line in `code_files`.
+/// True when the unified diff contains any deleted code file or any added/removed non-comment
+/// line in `code_files`.
 fn has_code_line_change(diff: &str, code_files: &[String]) -> bool {
+    let mut old_file = String::new();
+    let mut cur_file = String::new();
     let mut active = false;
     for l in diff.lines().map(|x| x.trim_end_matches('\r')) {
-        if let Some(p) = l.strip_prefix("+++ ").map(str::trim) {
-            let np = p.strip_prefix("b/").unwrap_or(p);
-            let cur = if p == "/dev/null" {
+        if let Some(p) = l.strip_prefix("--- ").map(str::trim) {
+            let np = p.strip_prefix("a/").unwrap_or(p);
+            old_file = if p == "/dev/null" {
                 String::new()
             } else {
                 normalize_posix_rel(np)
             };
-            active = !cur.is_empty()
-                && code_files
-                    .iter()
-                    .any(|f| f == &cur || (cfg!(windows) && f.eq_ignore_ascii_case(&cur)));
-        } else if !active || l.starts_with("--- ") || l.starts_with("@@ ") {
+        } else if let Some(p) = l.strip_prefix("+++ ").map(str::trim) {
+            if p == "/dev/null" {
+                if !old_file.is_empty()
+                    && (is_code_file(&old_file) || code_files.iter().any(|f| path_eq(f, &old_file)))
+                {
+                    return true;
+                }
+                cur_file.clear();
+                active = false;
+                continue;
+            }
+            let np = p.strip_prefix("b/").unwrap_or(p);
+            cur_file = normalize_posix_rel(np);
+            active = !cur_file.is_empty() && code_files.iter().any(|f| path_eq(f, &cur_file));
+        } else if !active || l.starts_with("@@ ") {
             continue;
         } else if let Some(body) = l.strip_prefix('+').or_else(|| l.strip_prefix('-')) {
-            if !is_comment(body.trim()) {
+            if !is_comment_line(&cur_file, body.trim()) {
                 return true;
             }
         }
@@ -297,8 +333,13 @@ pub fn compute_test_plan(req: &TestPlanRequest<'_>) -> Result<TestPlanResult, Pr
         ));
     }
 
-    // Comments-only / whitespace-only diff on code files needs no tests.
-    if !code_files.is_empty() && !hunks.is_empty() && !has_code_line_change(&diff, &code_files) {
+    // Comments-only / whitespace-only diff on code files needs no tests (never for deleted code files).
+    let any_code_deleted = hunks.iter().any(|h| h.is_deleted && is_code_file(&h.path));
+    if !code_files.is_empty()
+        && !hunks.is_empty()
+        && !any_code_deleted
+        && !has_code_line_change(&diff, &code_files)
+    {
         let reason = "only comments or whitespace changed in the diff".to_string();
         let why = orcs.is_empty().then(|| {
             format!(
@@ -434,120 +475,6 @@ pub fn compute_test_plan(req: &TestPlanRequest<'_>) -> Result<TestPlanResult, Pr
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::oracle::builtin_oracle_packs;
-    use crate::velum::crypto::random_hex;
-    use std::fs;
-    use std::process::{Command, Stdio};
-
-    fn mk_repo(tag: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("praxis_tp_{tag}_{}", random_hex(6)));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(d.join("src")).unwrap();
-        fs::write(d.join("src/a.rs"), "pub fn a() -> i32 { 1 }\n").unwrap();
-        for a in [
-            &["init", "-q"][..],
-            &["add", "."],
-            &["commit", "-q", "-m", "init"],
-        ] {
-            let mut c = Command::new("git");
-            c.args(a)
-                .current_dir(&d)
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            c.env("GIT_AUTHOR_NAME", "p").env("GIT_AUTHOR_EMAIL", "p@x");
-            c.env("GIT_COMMITTER_NAME", "p")
-                .env("GIT_COMMITTER_EMAIL", "p@x");
-            assert!(c.status().unwrap().success());
-        }
-        d
-    }
-
-    #[test]
-    fn test_plan_never_skips_logic_respects_risk_tier_and_probatio_coverage() {
-        let repo = mk_repo("policy");
-        let tree = git_util::head_tree_hash(&repo).unwrap();
-        let orcs = builtin_oracle_packs();
-        let run = |f: &[&str],
-                   s: Option<&SuiteSnapshot>,
-                   os: &[OraclePack],
-                   d: Option<&str>,
-                   rt: Option<RiskTier>| {
-            let fs_: Vec<String> = f.iter().map(|x| (*x).into()).collect();
-            let req = TestPlanRequest {
-                repo_root: &repo,
-                base_ref: "HEAD",
-                files: &fs_,
-                suite: s,
-                oracles: os,
-                diff_override: d,
-                caller_risk_tier: rt,
-            };
-            compute_test_plan(&req).unwrap()
-        };
-        use TestPolicyVerdict::*;
-
-        // Logic change in src/store.rs -> TARGETED_TEST_REQUIRED (never REUSE_ORACLE!)
-        let ds = "diff --git a/src/store.rs b/src/store.rs\n--- a/src/store.rs\n+++ b/src/store.rs\n@@ -1 +1 @@\n-pub fn x(n: i32) -> i32 { n + 1 }\n+pub fn x(n: i32) -> i32 { n * 2 + 1 }\n";
-        let r_st = run(&["src/store.rs"], None, &orcs, Some(ds), None);
-        assert_eq!(r_st.verdict, TargetedTestRequired);
-
-        // Cargo.toml dependency change -> TARGETED_TEST_REQUIRED (never NO_TESTS_NEEDED!)
-        let dg = "diff --git a/Cargo.toml b/Cargo.toml\n--- a/Cargo.toml\n+++ b/Cargo.toml\n@@ -1 +1 @@\n-serde = \"1\"\n+serde = \"2\"\n";
-        let r_cg = run(&["Cargo.toml"], None, &orcs, Some(dg), None);
-        assert_eq!(r_cg.verdict, TargetedTestRequired);
-
-        // Docs-only change -> NO_TESTS_NEEDED with reason
-        let r_md = run(&["README.md", "CHANGELOG.md"], None, &orcs, Some(""), None);
-        assert_eq!(r_md.verdict, NoTestsNeeded);
-        assert!(!r_md.reason.is_empty());
-
-        // Comments-only diff on code file -> NO_TESTS_NEEDED with reason
-        let dc = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n@@ -1,0 +2 @@\n+// explanatory comment\n";
-        let r_cm = run(&["src/a.rs"], None, &orcs, Some(dc), None);
-        assert_eq!(r_cm.verdict, NoTestsNeeded);
-
-        // Caller risk tier R1 is never lowered to R0
-        let r_rt = run(&["README.md"], None, &[], Some(""), Some(RiskTier::R1));
-        assert_eq!(r_rt.risk_tier, RiskTier::R1);
-
-        // Empty diff/files -> why_empty is set
-        let r_em = run(&[], None, &[], Some(""), None);
-        assert_eq!(r_em.verdict, TargetedTestRequired);
-        assert!(r_em.why_empty.is_some());
-
-        // Probatio receipt clears ONLY files in covered_files (Finding 3)
-        let pr = ProbatioReceipt {
-            git_tree: Some(tree),
-            killed: 8,
-            survived: 0,
-            total: 8,
-            complete: true,
-            survivor_locations: Vec::new(),
-            covered_files: vec!["src/a.rs".into()],
-        };
-        let s_ok = SuiteSnapshot {
-            probatio: Some(pr),
-            ..Default::default()
-        };
-        assert_eq!(
-            run(&["src/a.rs"], Some(&s_ok), &[], Some(""), None).verdict,
-            NoTestsNeeded
-        );
-        // Uncovered src/b.rs is NOT cleared by a receipt covering only src/a.rs!
-        assert_eq!(
-            run(&["src/b.rs"], Some(&s_ok), &[], Some(""), None).verdict,
-            TargetedTestRequired
-        );
-
-        // Dirty tree -> Probatio receipt ignored EVEN when diff_override is passed (Finding 3)
-        fs::write(repo.join("src/a.rs"), "pub fn a() -> i32 { 99 }\n").unwrap();
-        assert_eq!(
-            run(&["src/a.rs"], Some(&s_ok), &[], Some(""), None).verdict,
-            TargetedTestRequired
-        );
-
-        let _ = fs::remove_dir_all(&repo);
-    }
-}
+#[path = "test_plan_tests.rs"]
+#[forbid(unsafe_code)]
+mod tests;

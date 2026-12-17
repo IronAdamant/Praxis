@@ -283,7 +283,16 @@ pub fn cmd_ingest(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     let (lc, m) = (ctx.const_ro()?, ctx.merged_ro()?);
     let lmap = merge_maps(&m.global.lessons, &m.local.lessons);
     let mut ep = match &o.episode_file {
-        Some(p) => Episode::from_json(&JsonValue::parse(&read_text(p)?)?)?,
+        Some(p) => {
+            let e = Episode::from_json(&JsonValue::parse(&read_text(p)?)?)?;
+            if let Some((k, _)) = e.signals.extra.iter().next() {
+                return Err(err(
+                    ErrorCode::UsageError,
+                    format!("unknown key '{k}' in episode signals"),
+                ));
+            }
+            e
+        }
         None => Episode::default(),
     };
     set_opt!(

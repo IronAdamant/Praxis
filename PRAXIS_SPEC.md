@@ -240,13 +240,11 @@ OraclePacks convert recurring mistakes into **reusable, parameterized, 0-token m
 }
 ```
 
-**Built-in Portable Oracle Templates (shipped in v0.1.0, zero external deps):**
-1. `readonly_fs_diff`: Snapshots repo tree before/after read-only commands; fails if any file/dir created (`#153`).
-2. `cargo_zero_deps`: Asserts `Cargo.toml` dependency tables empty and `Cargo.lock` package count == workspace crate count.
-3. `diff_suppression_scan`: Fails on newly added lint/test/secret-scanner suppressions in git diff.
-4. `path_confinement_probe`: Generates standard traversal (`../`, symlink, Windows `\\?\`, `::$DATA`, trailing-dot/space) inputs for path-accepting functions.
-5. `probatio_fault_pack`: Reusable parameterized JSON fault templates handed directly to `probatio mutate patch --faults`.
-6. `chisel_always_run`: Reusable glob-to-guard-test mapping suggested/exported to `AGENTS.md` / `Chisel`.
+**Built-in Repository Checks (shipped in binary, zero external deps):**
+1. `cargo_zero_deps` (`orc_cargo_zero_deps_00000002`): Asserts `Cargo.toml` dependency tables are empty and `Cargo.lock` has strictly 1 package.
+2. `diff_suppression_scan` (`orc_diff_suppression_scan_00000003`): Fails on newly added lint/test/secret-scanner suppressions on added code lines in git diff (ignores prose documentation files).
+
+Custom checks (`command_probe`, `probatio_fault_pack`, `chisel_always_run`, `fs_snapshot`, `path_confinement`) can be registered per repository via `praxis oracle add --file <json>` or `praxis_oracle`.
 
 ### 3.5 Entity 4: `Constitution` (`constitution.toml` — Immutable Outer Ring)
 Lives at `~/.praxis/constitution.toml` (global) and optional `<repo>/.praxis/constitution.toml` (strictly *tightening-only* overlay — project overlay can raise thresholds, never lower them!).
@@ -381,7 +379,7 @@ Evaluated on **every `ingest`** (no waiting for end of window):
 - On revert: increment `revert_count`; restore previous `is_current` version if one exists; if `revert_count >= 2`, transition to `tombstoned` and write permanent NFKC hash so the autonomous loop never re-learns that defective pattern.
 - **Code-Drift Auto-Pause (`stale_anchor`):** Repo-scoped lessons may carry `anchor_files[]`. On `select` and `evaluate`, if `anchor_files` is non-empty and **none** of the anchored files exist in `HEAD`, Praxis automatically transitions the lesson to `stale_anchor` and excludes it from active prompt injection until re-anchored or superseded — preventing deleted/refactored files from polluting briefs for 30 tasks.
 - **Anti-Survivorship Bias (Crashed / Timed-Out / `Vigil`-Killed / `DISPOSED` Runs):** Whenever a dispatched worker crashes, hits timeout, is terminated by `Vigil`, or is marked `DISPOSED` by `Mem-Harness`, the host hook MUST emit a failure `praxis ingest --terminated-abnormally` (`gen1_pass: false`, `halt_escalate: true`, `failure_class: harness_or_fixture_defect`) bound to the episode's `episode_token` and `injected_lessons[]`, ensuring stalled or killed runs always count against active canaries.
-- **Oracle Auto-Quarantine (`quarantined_oracle`):** If an active `OraclePack` fails on an unmodified clean `HEAD` baseline or accumulates `fixture_defect_count >= 2` (refuted twice as `harness_or_fixture_defect`), Praxis immediately sets `oracle.state = quarantined_oracle`, excluding it from `select`, `test-plan`, and `WRITE_ZERO_TESTS` eligibility until fixed and re-verified on clean `HEAD`.
+- **Check Auto-Quarantine (`quarantined_oracle`):** If an active repository check fails on an unmodified clean `HEAD` baseline or accumulates `fixture_defect_count >= 2` (refuted twice as `harness_or_fixture_defect`), Praxis immediately sets `oracle.state = quarantined_oracle`, excluding it from `select` and `test-plan` until fixed and verified by a passing run.
 
 ### 4.4 Cross-Repo Scope Firewall & Prompt → Mechanism Graduation
 - **Scope Firewall (`repo` → `domain` → `global`):**
@@ -434,10 +432,14 @@ Every command outputs one strict JSON object on stdout (`--human` for readable f
 | `praxis ingest [--episode-file \| --from-siblings \| --from-log \| --terminated-abnormally]` | Write | Record `Episode` (including crashed/timed-out/`DISPOSED` failure runs), ingest sibling/standalone signals, run immediate revert checks |
 | `praxis distill [--dry-run]` | Write | Cluster `observed` failures/fixes into `candidate` lessons (enforcing redaction & tombstones) |
 | `praxis evaluate [--dry-run] [--cohort-size N] [--rationale TEXT]` | Write | Run conjunctive 5-gate canary promotion, autonomous main-agent cohort sizing (`[applicable_floor, ceiling]`), auto-revert, zero-catch pruning, & graduation |
-| `praxis test-plan [--base HEAD] [--files ...]` | Read | Emit survivor-driven minimal testing verdict (`WRITE_ZERO_TESTS \| REUSE_ORACLE \| TARGETED_TEST_REQUIRED`) |
-| `praxis oracle <list\|run\|add\|export>` | Read/Write | List, execute portable `OraclePack`s, register new pack, or export `Probatio`/`Chisel` templates |
-| `praxis inspect [--state ...] [--id ...]` | Read | Inspect episodes, lessons, canary progress, tombstones, and attribution lift table |
-| `praxis promote --id <id> [--target relatum\|mnema\|domain]` | Write | Emit promotion artifact (or CLI-verified manual promote) with Velum scrubbing |
+| `praxis test-plan [--base HEAD] [--files ...]` | Read | Emit minimal testing verdict (`NO_TESTS_NEEDED \| TARGETED_TEST_REQUIRED`) with `reason` and `why_empty` |
+| `praxis oracle <list\|run\|add\|export>` | Read/Write | List, run, add, or export reusable repository checks |
+| `praxis candidates import [...]` | Write | Import candidate lessons from host memory, Relatum `.swarmnotes`, or markdown heading lists (idempotent, never active) |
+| `praxis lessons [--state ...]` | Read | List lessons in plain words (active vs candidate, source provenance, why not active) |
+| `praxis approve --id <id>` | Write | Person-only terminal approval of a candidate lesson (stdin+stdout TTY, typed code, refuses agent env vars) |
+| `praxis reject --id <id> --reason <text>` | Write | Permanently reject and tombstone a lesson so it is never offered or re-imported again |
+| `praxis inspect [--state ...] [--id ...] [--limit N] [--offset N]` | Read | Inspect paged episodes, lessons, trial progress, tombstones, and attribution lift table |
+| `praxis promote --id <id> [--target relatum\|mnema\|domain]` | Write | Emit promotion artifact for an active lesson with Velum scrubbing and inherited activation |
 | `praxis revert --id <id> --reason <text>` | Write | Manually revert a lesson version (increments `revert_count`) |
 | `praxis tombstone <list\|add\|check>` | Read/Write | Manage permanent NFKC rejected-pattern tombstones |
 | `praxis replay --bundle <path> [--constitution <path>]` | Read | Deterministic offline replay of historical episodes; emits bit-identical state hash + KPI diff |
@@ -445,20 +447,22 @@ Every command outputs one strict JSON object on stdout (`--human` for readable f
 | `praxis doctor [--json]` | Read | Verify store, WAL/snapshot CRC32C, constitution integrity, sibling adapter `tool_ledger`, Windows path headroom |
 | `praxis mcp [--read-only]` | Server | Run stdio JSON-RPC 2.0 MCP server (identical to `praxis-mcp`) |
 
-### 6.3 MCP Server (`praxis-mcp`) — 8 Tools Across 3 Groups
-- **Wire budgets (`tests/tool_budget.rs`):** `tools/list <= 6,500 bytes` (all 8 tools), `initialize` `instructions < 500 bytes`, `MAX_LINE_BYTES = 4 MiB`.
+### 6.3 MCP Server (`praxis-mcp`) — 10 Tools Across 3 Groups
+- **Wire budgets (`tests/tool_budget.rs`):** `tools/list <= 10,000 bytes` (all 10 tools with every parameter described in plain words), `initialize` `instructions < 500 bytes`, `MAX_LINE_BYTES = 4 MiB`.
 - **Group config:** `PRAXIS_TOOLS` / `PRAXIS_DISABLE` env vars + `AGENTS.md` (`GEMINI.md` fallback) `agent-tools` block with live `notifications/tools/list_changed`.
 - **Prompt fencing:** Every read output wrapped in `<stored-data>` via `Velum`.
 
 | Tool | Group | Access | Purpose |
 | --- | --- | --- | --- |
-| `praxis_select` | `core` | Read | Pull budgeted lesson/oracle/test-policy packet & `episode_token` for main/sub-agent |
-| `praxis_ingest` | `core` | Write | Record episode outcome (explicit fields + optional read-only sibling receipt ingest) |
-| `praxis_test_plan` | `core` | Read | Compute survivor-driven minimal testing directive (`WRITE_ZERO_TESTS` / `REUSE_ORACLE` / `TARGETED_TEST_REQUIRED`) |
-| `praxis_inspect` | `core` | Read | View lessons, canary cohorts, per-lesson lift, tombstones, and store stats |
-| `praxis_oracle` | `core` | Read/Write | List/run matching `OraclePack`s or register a new reusable verification pack |
-| `praxis_distill` | `lifecycle` | Write | Cluster quarantined observations into typed `candidate` lessons (supports `dry_run`) |
-| `praxis_evaluate` | `lifecycle` | Write | Execute 5-gate canary promotion, main-agent `cohort_size` sizing (`[floor, ceiling]`), auto-revert, zero-catch pruning, & graduation (`dry_run?`) |
+| `praxis_select` | `core` | Read | Pull budgeted active lessons, unverified candidates, checks, and test policy for the current task |
+| `praxis_ingest` | `core` | Write | Record episode outcome (attaches matching Trammel receipts, rejects empty episodes, runs revert checks) |
+| `praxis_test_plan` | `core` | Read | Compute minimal testing directive (`NO_TESTS_NEEDED` / `TARGETED_TEST_REQUIRED`) with `reason` |
+| `praxis_inspect` | `core` | Read | View lessons, paged episodes (`limit`/`offset`), trial progress, lift, tombstones, and store stats |
+| `praxis_oracle` | `core` | Read/Write | List, run, or register reusable repository checks |
+| `praxis_candidates_import` | `core` | Write | Import unverified candidate lessons from host memory, Relatum `.swarmnotes`, or markdown heading lists |
+| `praxis_reject` | `core` | Write | Permanently reject and tombstone a non-active candidate lesson (refuses active lessons; use CLI for active) |
+| `praxis_distill` | `lifecycle` | Write | Cluster recurring observations into typed `candidate` lessons (never overwrites active/trial lessons) |
+| `praxis_evaluate` | `lifecycle` | Write | Run 5-gate trial promotion over receipt-verified episodes, auto-revert, pruning, and graduation |
 | `praxis_replay` | `admin` | Read | Simulate policy/constitution changes over recorded episodes offline (zero store mutation) |
 
 ---
