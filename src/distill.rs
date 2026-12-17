@@ -211,7 +211,7 @@ pub fn validate_and_prepare_lesson(
         }
     }
     (d.version, d.is_current) = (d.version.max(1), true);
-    (d.scope, d.state) = (format!("repo:{pid}"), Candidate);
+    (d.scope, d.state, d.activation) = (format!("repo:{pid}"), Candidate, None);
     let t = d.telemetry.target_episodes;
     let bt = if t == 0 { c.canary.default_episodes } else { t };
     let (fl, ce) = (c.applicable_canary_floor(&d), c.canary.ceiling_episodes);
@@ -440,8 +440,14 @@ pub fn submit_agent_draft(
     st: &StoreState,
     c: &Constitution,
     pid: &str,
-    d: Lesson,
+    mut d: Lesson,
 ) -> Res<Vec<WalRecord>> {
+    // What a draft says about its own proof is the caller's word: it is not kept.
+    let (pv, t) = (&mut d.provenance, d.telemetry.target_episodes);
+    (pv.causal_proof_count, pv.validated_on_models) = (0, Vec::new());
+    d.telemetry = Default::default();
+    d.telemetry.target_episodes = t;
+    d.graduated_oracle_id = None;
     let prep = validate_and_prepare_lesson(st, c, d, pid)?;
     let ek = &prep.match_spec.error_keys;
     let ks = ek.iter().map(|k| norm_key(k)).collect();

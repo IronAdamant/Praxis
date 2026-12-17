@@ -1,6 +1,8 @@
 #![deny(unsafe_code)]
 
 #[forbid(unsafe_code)]
+pub mod activation;
+#[forbid(unsafe_code)]
 pub mod adapters_suite;
 #[forbid(unsafe_code)]
 pub mod constitution;
@@ -26,6 +28,8 @@ pub mod oslock;
 pub mod path_norm;
 #[forbid(unsafe_code)]
 pub mod promote;
+#[forbid(unsafe_code)]
+pub mod receipts;
 #[forbid(unsafe_code)]
 pub mod replay;
 #[forbid(unsafe_code)]

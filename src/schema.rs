@@ -177,6 +177,14 @@ json_structs! {
     pub struct ToolLedgerRecord {
         req tool: String, opt status: ToolStatus, opt evidence: String,
     }
+    pub struct EvidenceRef {
+        req tool: String, opt pointer: String, opt tree: String, opt passed: bool,
+        opt tests: u32, opt command: String,
+    }
+    pub struct Activation {
+        opt by: String, opt at_ms: u64, opt text: String, opt evidence: Vec<String>,
+        opt approver: String,
+    }
     pub struct EpisodeSignals {
         opt gen1_pass: bool, opt gen2_pass: Option<bool>, opt attempts: u32, opt halt_escalate: bool,
         opt seam_defects: u32, opt tests_executed: u32, opt tests_passed: u32, opt tests_failed: u32,
@@ -197,6 +205,7 @@ json_structs! {
         opt injected_lessons: Vec<InjectedLessonRef>, opt injected_oracles: Vec<String>,
         opt brief_bytes: u64, opt signals: EpisodeSignals, opt failure_signatures: Vec<FailureSignature>,
         opt tool_ledger: Vec<ToolLedgerRecord>, opt os_platform: String,
+        opt evidence: Vec<EvidenceRef>,
     }
     pub struct LessonMatchSpec {
         opt languages: Vec<String>, opt path_globs: Vec<String>, opt risk_tiers: Vec<RiskTier>,
@@ -225,6 +234,7 @@ json_structs! {
         opt anchor_files: Vec<String>, opt match_spec @ "match": LessonMatchSpec,
         opt provenance: LessonProvenance, opt telemetry: LessonTelemetry,
         opt graduated_oracle_id: Option<String>, opt stamp: String,
+        opt activation: Option<Activation>,
     }
     pub struct OracleMatchSpec {
         opt languages: Vec<String>, opt path_globs: Vec<String>, opt risk_tiers: Vec<RiskTier>,
@@ -344,8 +354,36 @@ impl Lesson {
     pub fn compute_stamp(&self) -> String {
         stamp_object(self.to_json())
     }
+    /// Stamp over the text an activation is bound to: kind, summary, body and match rules.
+    pub fn text_stamp(&self) -> String {
+        let (k, m) = (self.kind.as_str(), self.match_spec.to_json().to_json_string());
+        c1_stamp(&format!("{k}\n{}\n{}\n{m}", self.summary, self.body))
+    }
+    /// True when an activation record is present, names its source, and is bound to this text.
+    pub fn activation_valid(&self) -> bool {
+        self.activation.as_ref().is_some_and(|a| {
+            let src = (a.by == "receipts" && !a.evidence.is_empty())
+                || (a.by == "person" && !a.approver.is_empty());
+            src && a.at_ms > 0 && a.text == self.text_stamp()
+        })
+    }
+    /// The one rule: a lesson is active only when ratified AND validly activated.
+    pub fn is_active(&self) -> bool {
+        self.state == LessonState::Ratified && self.is_current && self.activation_valid()
+    }
     pub fn tombstone_hash(&self) -> String {
         lesson_tombstone_hash(self.kind, &self.match_spec.error_keys, &self.summary)
+    }
+}
+
+impl Episode {
+    /// `Some(passed)` when Praxis itself re-read a test-run record for this episode's tree
+    /// (`evidence`, written only at ingest); `None` when the outcome is only what a caller said.
+    pub fn checked(&self) -> Option<bool> {
+        let t = self.git_head_tree.as_str();
+        let mut it = self.evidence.iter().filter(|e| e.tree == t && e.tests > 0);
+        let first = it.next().filter(|_| !t.is_empty())?;
+        Some(first.passed && it.all(|e| e.passed))
     }
 }
 

@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::activation;
 use crate::constitution::Constitution;
 use crate::distill::norm_key;
 use crate::git_util::anchor_exists_in_head;
@@ -99,9 +100,13 @@ fn put(w: &mut StoreState, r: &mut EvaluateReport, mut l: Lesson) {
     r.records.push(rec);
 }
 
+/// Promotion counts only `eps`: episodes whose test run Praxis re-read, one per tree.
+/// `said` is how many episodes named the lesson at all, checked or not.
+#[allow(clippy::too_many_arguments)]
 fn step_canary(
     l: &mut Lesson,
     eps: &[&Episode],
+    said: usize,
     w: &mut StoreState,
     c: &Constitution,
     o: &EvaluateOptions,
@@ -127,6 +132,19 @@ fn step_canary(
     for ep in cohort_for(eps, l) {
         by_m.entry(ep.model_id.clone()).or_default().push(ep);
     }
+    if !by_m.values().any(|m| m.len() >= tgt) {
+        let most = by_m.values().map(Vec::len).max().unwrap_or(0);
+        let why = format!(
+            "waiting: {most} of {tgt} episodes with a checked test run (a Trammel receipt for \
+             the tree, one per tree); {said} episode(s) named this lesson in all, and what a \
+             caller declares does not count"
+        );
+        let ev = GateEvaluation {
+            reasons: vec![why],
+            ..Default::default()
+        };
+        rep.gate_details.insert(l.id.clone(), ev);
+    }
     for (mid, meps) in by_m {
         if meps.len() < tgt {
             continue;
@@ -142,8 +160,8 @@ fn step_canary(
             ),
         };
         rep.gate_details.insert(l.id.clone(), ev.clone());
-        if ev.all_pass {
-            (l.state, l.provenance.updated_at_ms) = (Ratified, ts);
+        if ev.all_pass && activation::by_receipts(l, &meps, ts) {
+            l.provenance.updated_at_ms = ts;
             if !l.provenance.validated_on_models.contains(&mid) {
                 l.provenance.validated_on_models.push(mid.clone());
                 l.provenance.validated_on_models.sort();
@@ -160,7 +178,10 @@ fn step_canary(
                 &l.id,
                 "canary",
                 "ratified",
-                format!("5 gates passed on '{mid}'"),
+                format!(
+                    "5 gates passed on '{mid}' over {} checked test runs",
+                    meps.len()
+                ),
             );
             return false;
         }
@@ -200,6 +221,8 @@ pub fn evaluate_lifecycle(
             rep.records.push(rec);
         }
     }
+    let chk_own = activation::checked_episodes(&eps);
+    let chk: Vec<&Episode> = chk_own.iter().collect();
     let ids: Vec<String> = w.lessons.keys().cloned().collect();
     let (gc, zw) = (&c.graduation, c.pruning.zero_catch_window);
     for id in &ids {
@@ -289,7 +312,8 @@ pub fn evaluate_lifecycle(
                 );
             }
         } else if l.state == Canary {
-            rev = step_canary(&mut l, &eps, &mut w, c, opts, ts, &mut rep);
+            let said = cohort_for(&eps, &l).len();
+            rev = step_canary(&mut l, &chk, said, &mut w, c, opts, ts, &mut rep);
         }
         if !rev && l != orig {
             put(&mut w, &mut rep, l);
