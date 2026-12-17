@@ -4,7 +4,7 @@ All notable changes to Praxis are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-18
 
 ### Added
 - **Verified activation & checked test receipts (`src/receipts.rs`, `src/activation.rs`):** Lessons are active (`Lesson::is_active()`) only when `state == "ratified"` with a valid `activation` bound to the lesson's current text (`text_stamp`). Activation is written only by (1) `evaluate` over episodes with checked Trammel receipts matching the episode's HEAD tree (`test_counts.executed > 0`, one episode per distinct tree), (2) CLI-only `praxis approve --id <lesson>` at an interactive terminal with a typed confirmation code (refusing host agent session env vars), or (3) `promote --target domain` inheriting activation from already-active source lessons.
