@@ -208,7 +208,7 @@ pub fn approve_at_terminal(
     u.activation = Some(record(&u, BY_PERSON, now_ms, Vec::new(), who));
     (u.state, u.provenance.updated_at_ms) = (LessonState::Ratified, now_ms);
     u.stamp = u.compute_stamp();
-    Ok(vec![WalRecord::UpsertLesson(u)])
+    Ok(vec![WalRecord::upsert_lesson(u)])
 }
 
 /// Bind the activation of already-active source lessons to a cross-repository copy.

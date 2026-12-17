@@ -171,7 +171,7 @@ fn dispatch(ctx: &EnvCtx, cmd: Command, o: &Opts, mode: OutputMode) -> Res<(i32,
         Command::Inspect => cmd_inspect(ctx, o),
         Command::Stats => {
             let (_, m) = (ctx.const_ro()?, ctx.merged_ro()?);
-            let lm = merge_maps(&m.global.lessons, &m.local.lessons);
+            let lm = store::merge_lessons(&m.global.lessons, &m.local.lessons);
             let tm = merge_maps(&m.global.tombstones, &m.local.tombstones);
             Ok((0, sum_stats(&m, &lm, &tm)))
         }
@@ -189,7 +189,7 @@ fn dispatch(ctx: &EnvCtx, cmd: Command, o: &Opts, mode: OutputMode) -> Res<(i32,
 
 fn cmd_select(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     let (lc, m) = (ctx.const_ro()?, ctx.merged_ro()?);
-    let lm = merge_maps(&m.global.lessons, &m.local.lessons);
+    let lm = store::merge_lessons(&m.global.lessons, &m.local.lessons);
     let ls: Vec<_> = lm.into_values().collect();
     let orcs = merged_oracles(&m);
     let snap = |r| collect_suite_snapshot(r, git_util::head_tree_hash(r).as_deref());
@@ -257,7 +257,7 @@ fn cmd_oracle(ctx: &EnvCtx, act: OracleAction, o: &Opts) -> Res<(i32, JsonValue)
                     let mut up = cur.oracles.get(&id).cloned().unwrap_or_else(|| p.clone());
                     orc::apply_oracle_run_telemetry(&mut up, &res);
                     let s = up.state;
-                    Ok((vec![WalRecord::UpsertOracle(up)], s))
+                    Ok((vec![WalRecord::upsert_oracle(up)], s))
                 })?;
                 obj.set_key("oracle_state", st.to_json());
             }
@@ -281,7 +281,7 @@ fn cmd_oracle(ctx: &EnvCtx, act: OracleAction, o: &Opts) -> Res<(i32, JsonValue)
                 p.scope = format!("repo:{}", git_util::project_id(&ctx.root));
             }
             p.stamp = p.compute_stamp();
-            ctx.append(&[WalRecord::UpsertOracle(p.clone())])?;
+            ctx.append(&[WalRecord::upsert_oracle(p.clone())])?;
             Ok((0, jobj! { "ok": Bool(true), "oracle": p.to_json() }))
         }
     }
@@ -289,7 +289,7 @@ fn cmd_oracle(ctx: &EnvCtx, act: OracleAction, o: &Opts) -> Res<(i32, JsonValue)
 
 fn cmd_inspect(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     let (_, m) = (ctx.const_ro()?, ctx.merged_ro()?);
-    let lm = merge_maps(&m.global.lessons, &m.local.lessons);
+    let lm = store::merge_lessons(&m.global.lessons, &m.local.lessons);
     let tm = merge_maps(&m.global.tombstones, &m.local.tombstones);
     let idf = o.id.as_deref();
     let lok = |l: &&Lesson| o.state.is_none_or(|s| l.state == s) && idf.is_none_or(|i| l.id == i);

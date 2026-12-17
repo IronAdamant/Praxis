@@ -95,7 +95,7 @@ fn refresh_tel(eps: &[&Episode], l: &mut Lesson, c: &Constitution) {
 
 fn put(w: &mut StoreState, r: &mut EvaluateReport, mut l: Lesson) {
     l.stamp = l.compute_stamp();
-    let rec = WalRecord::UpsertLesson(l);
+    let rec = WalRecord::upsert_lesson(l);
     w.apply(&rec);
     r.records.push(rec);
 }
@@ -216,7 +216,7 @@ pub fn evaluate_lifecycle(
             o.stamp = o.compute_stamp();
             let why = format!("defects={}", o.telemetry.fixture_defect_count);
             rep.tr(&o.id, "active", "quarantined_oracle", why);
-            let rec = WalRecord::UpsertOracle(o);
+            let rec = WalRecord::upsert_oracle(o);
             w.apply(&rec);
             rep.records.push(rec);
         }

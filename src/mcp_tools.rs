@@ -161,9 +161,9 @@ impl Ctx {
     }
 
     pub(super) fn lessons(&self) -> Vec<Lesson> {
-        let mut m = self.view.global.lessons.clone();
-        m.extend(self.view.local.lessons.clone());
-        m.into_values().collect()
+        store::merge_lessons(&self.view.global.lessons, &self.view.local.lessons)
+            .into_values()
+            .collect()
     }
 
     pub(super) fn oracles(&self) -> Vec<OraclePack> {
@@ -360,7 +360,7 @@ fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {
                 let res = oracle::run_oracle(&p, r, clean);
                 if rec {
                     oracle::apply_oracle_run_telemetry(&mut p, &res);
-                    rs.push(WalRecord::UpsertOracle(p));
+                    rs.push(WalRecord::upsert_oracle(p));
                 }
                 rj.push(res.to_json());
             }
@@ -401,7 +401,7 @@ fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {
                 ));
             }
             p.stamp = p.compute_stamp();
-            let st = c.append(&[WalRecord::UpsertOracle(p.clone())])?;
+            let st = c.append(&[WalRecord::upsert_oracle(p.clone())])?;
             ok_j(JsonValue::object(vec![
                 ("oracle", p.to_json()),
                 ("state_hash", js(st.state_hash())),

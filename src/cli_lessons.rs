@@ -123,9 +123,10 @@ pub fn cmd_candidates_import(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     }
     let pid = git_util::project_id(&ctx.root);
     let ts = now_ms();
+    let global = ctx.merged_ro()?.global;
     if o.dry_run {
         let st = ctx.local_ro()?;
-        let rep = import_candidates(&st, &lc.constitution, &pid, &sources, ts)?;
+        let rep = import_candidates(&st, Some(&global), &lc.constitution, &pid, &sources, ts)?;
         let mut j = rep.to_json();
         j.set_key("ok", Bool(true));
         j.set_key("dry_run", Bool(true));
@@ -133,7 +134,7 @@ pub fn cmd_candidates_import(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
         return Ok((0, j));
     }
     let (st, rep) = store::transact(&ctx.project_dir, ctx.git_root.as_deref(), |cur| {
-        let rep = import_candidates(cur, &lc.constitution, &pid, &sources, ts)?;
+        let rep = import_candidates(cur, Some(&global), &lc.constitution, &pid, &sources, ts)?;
         let recs = rep.records.clone();
         Ok((recs, rep))
     })?;
@@ -148,7 +149,7 @@ pub fn cmd_candidates_import(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
 
 pub fn cmd_lessons(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     let (_, m) = (ctx.const_ro()?, ctx.merged_ro()?);
-    let lm = merge_maps(&m.global.lessons, &m.local.lessons);
+    let lm = store::merge_lessons(&m.global.lessons, &m.local.lessons);
     let tm = merge_maps(&m.global.tombstones, &m.local.tombstones);
     let ls: Vec<Lesson> = lm
         .into_values()

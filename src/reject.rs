@@ -112,7 +112,7 @@ pub fn reject_lesson(
         already_rejected: false,
         reason: reason.into(),
         by: by.into(),
-        records: vec![WalRecord::UpsertLesson(u), WalRecord::AddTombstone(tb)],
+        records: vec![WalRecord::upsert_lesson(u), WalRecord::AddTombstone(tb)],
     })
 }
 

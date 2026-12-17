@@ -316,7 +316,7 @@ pub(super) fn apply_revert(
     u.stamp = u.compute_stamp();
     let th = u.tombstone_hash();
     rep.tr(&u.id, l.state.as_str(), u.state.as_str(), why);
-    rep.records.push(WalRecord::UpsertLesson(u.clone()));
+    rep.records.push(WalRecord::upsert_lesson(u.clone()));
     if tomb {
         let tb = Tombstone {
             hash: th.clone(),
@@ -348,7 +348,7 @@ pub(super) fn apply_revert(
         (p.is_current, p.provenance.updated_at_ms) = (true, ts);
         (p.id == u.id).then(|| p.telemetry.revert_count = u.telemetry.revert_count);
         p.stamp = p.compute_stamp();
-        rep.records.push(WalRecord::UpsertLesson(p));
+        rep.records.push(WalRecord::upsert_lesson(p));
     }
 }
 
@@ -477,14 +477,14 @@ mod tests {
         assert!(matched_baseline(&pr, "l", &[&om], &c).is_none());
 
         // Revert(b) restores v1, ignores unrelated scope; 2nd revert tombstones
-        let add_e = |s: &mut StoreState, e| s.apply(&WalRecord::AppendEpisode(e));
+        let add_e = |s: &mut StoreState, e| s.apply(&WalRecord::append_episode(e));
         let b5 =
             |s: &mut StoreState| (1..=5).for_each(|i| add_e(s, ep(i, "g4", "none", None, true)));
         let mut sr = StoreState::new();
         b5(&mut sr);
         let mut l2 = lsn("lr", Canary, 2, "V2");
         l2.match_spec.path_globs = vec!["src/a.rs".into()];
-        let _ = [lsn("lr", Ratified, 1, "V1"), l2].map(|x| sr.apply(&WalRecord::UpsertLesson(x)));
+        let _ = [lsn("lr", Ratified, 1, "V1"), l2].map(|x| sr.apply(&WalRecord::upsert_lesson(x)));
         let mut un = ep(6, "g4", "none", None, true);
         (un.touched_files, un.signals.suppressions_added) = (vec!["src/other.rs".into()], 1);
         assert!(evaluate_immediate_reverts(&sr, &c, &un).records.is_empty());
@@ -507,7 +507,7 @@ mod tests {
         for (id, m) in [("ba", 0usize), ("bc", 1), ("bd", 2), ("be", 3)] {
             let mut s2 = StoreState::new();
             b5(&mut s2);
-            s2.apply(&WalRecord::UpsertLesson(lsn(id, Canary, 1, id)));
+            s2.apply(&WalRecord::upsert_lesson(lsn(id, Canary, 1, id)));
             if m == 0 {
                 let mut d0 = ep(8, "g4", "treatment", Some((id, 1)), true);
                 d0.signals.denominator_honest = false;

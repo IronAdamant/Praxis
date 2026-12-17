@@ -383,9 +383,9 @@ fn round1a_weak_test_kill_rate_drop_fails_gate2() {
 
     // Live CLI verification: initialize store, persist baseline + canary + cohort, run `praxis evaluate`
     assert_eq!(praxis_cmd(&repo, &home, &["init"]).0, 0);
-    let mut recs = vec![WalRecord::UpsertLesson(lesson)];
-    recs.extend(base.into_iter().map(WalRecord::AppendEpisode));
-    recs.extend(coh.into_iter().map(WalRecord::AppendEpisode));
+    let mut recs = vec![WalRecord::upsert_lesson(lesson)];
+    recs.extend(base.into_iter().map(WalRecord::append_episode));
+    recs.extend(coh.into_iter().map(WalRecord::append_episode));
     append_records(&repo.join(".praxis"), Some(&repo), &recs).unwrap();
 
     let (code, ev_json, _) = praxis_cmd(&repo, &home, &["evaluate", "--cohort-size", "3"]);
@@ -429,7 +429,7 @@ fn round1b_diff_suppression_trips_immediate_revert_on_ingest() {
         "Avoid timeout",
         "Keep tests fast.",
     );
-    st.apply(&WalRecord::UpsertLesson(lsn));
+    st.apply(&WalRecord::upsert_lesson(lsn));
     let mut ep = mk_episode(
         1,
         "p1",
@@ -905,9 +905,9 @@ fn round1e_domain_graduation_rejects_repo_paths_and_secrets() {
         &repo.join(".praxis"),
         Some(&repo),
         &[
-            WalRecord::UpsertLesson(l_secret),
-            WalRecord::UpsertLesson(l_repo_path),
-            WalRecord::UpsertLesson(l_clean),
+            WalRecord::upsert_lesson(l_secret),
+            WalRecord::upsert_lesson(l_repo_path),
+            WalRecord::upsert_lesson(l_clean),
         ],
     )
     .unwrap();
@@ -961,7 +961,7 @@ fn round1e_domain_graduation_rejects_repo_paths_and_secrets() {
         "Close file handles before rename",
         "Drop open file descriptors.",
     );
-    single_st.apply(&WalRecord::UpsertLesson(single_l));
+    single_st.apply(&WalRecord::upsert_lesson(single_l));
     assert_eq!(
         prepare_promotion(
             &single_st,
@@ -1077,7 +1077,7 @@ fn round1g_mid_canary_model_switch_isolation_and_provenance_tags() {
     let mut recs: Vec<WalRecord> = Vec::new();
     // 5 baseline episodes strictly on gemini-4-neon (3/5 pass = 0.60)
     for i in 1..=5 {
-        recs.push(WalRecord::AppendEpisode(mk_episode(
+        recs.push(WalRecord::append_episode(mk_episode(
             i,
             &pid,
             "gemini-4-neon",
@@ -1097,11 +1097,11 @@ fn round1g_mid_canary_model_switch_isolation_and_provenance_tags() {
     );
     l_can.telemetry.target_episodes = 3;
     l_can.stamp = l_can.compute_stamp();
-    recs.push(WalRecord::UpsertLesson(l_can));
+    recs.push(WalRecord::upsert_lesson(l_can));
 
     // Mid-canary model switch: 2 episodes on gemini-4-neon, then 3 episodes on claude-fable (no claude-fable baseline!)
     for i in 6..=7 {
-        recs.push(WalRecord::AppendEpisode(mk_episode(
+        recs.push(WalRecord::append_episode(mk_episode(
             i,
             &pid,
             "gemini-4-neon",
@@ -1112,7 +1112,7 @@ fn round1g_mid_canary_model_switch_isolation_and_provenance_tags() {
         )));
     }
     for i in 8..=10 {
-        recs.push(WalRecord::AppendEpisode(mk_episode(
+        recs.push(WalRecord::append_episode(mk_episode(
             i,
             &pid,
             "claude-fable",
@@ -1156,7 +1156,7 @@ fn round1g_mid_canary_model_switch_isolation_and_provenance_tags() {
     append_records(
         &repo.join(".praxis"),
         Some(&repo),
-        &[WalRecord::AppendEpisode(ep11)],
+        &[WalRecord::append_episode(ep11)],
     )
     .unwrap();
     let (c2, _, _) = praxis_cmd(&repo, &home, &["evaluate"]);
@@ -1186,7 +1186,7 @@ fn round1g_mid_canary_model_switch_isolation_and_provenance_tags() {
     append_records(
         &repo.join(".praxis"),
         Some(&repo),
-        &[WalRecord::UpsertLesson(l_heur.clone())],
+        &[WalRecord::upsert_lesson(l_heur.clone())],
     )
     .unwrap();
 
@@ -1260,7 +1260,7 @@ fn round1h_abnormal_termination_anti_survivorship_bias() {
     // 5 passing baseline episodes (gen1_pass_rate = 1.0) + two canary lessons
     let mut recs: Vec<WalRecord> = (1..=5)
         .map(|i| {
-            WalRecord::AppendEpisode(mk_episode(
+            WalRecord::append_episode(mk_episode(
                 i,
                 &pid,
                 "gemini-4-neon",
@@ -1291,11 +1291,11 @@ fn round1h_abnormal_termination_anti_survivorship_bias() {
     l_gen1.telemetry.target_episodes = 5;
     l_gen1.stamp = l_gen1.compute_stamp();
 
-    recs.push(WalRecord::UpsertLesson(l_denom));
-    recs.push(WalRecord::UpsertLesson(l_gen1));
+    recs.push(WalRecord::upsert_lesson(l_denom));
+    recs.push(WalRecord::upsert_lesson(l_gen1));
     // 2 passing honest treatment episodes for lsn_crash_denom
     for i in 6..=7 {
-        recs.push(WalRecord::AppendEpisode(mk_episode(
+        recs.push(WalRecord::append_episode(mk_episode(
             i,
             &pid,
             "gemini-4-neon",
@@ -1456,7 +1456,7 @@ fn round1i_deleted_anchor_files_stale_anchor_and_select_exclusion() {
     append_records(
         &repo.join(".praxis"),
         Some(&repo),
-        &[WalRecord::UpsertLesson(l_anc)],
+        &[WalRecord::upsert_lesson(l_anc)],
     )
     .unwrap();
 
@@ -1882,7 +1882,7 @@ fn round2d_prompt_injection_breakout_neutralized_cli_and_mcp() {
     append_records(
         &repo.join(".praxis"),
         Some(&repo),
-        &[WalRecord::UpsertLesson(poison)],
+        &[WalRecord::upsert_lesson(poison)],
     )
     .unwrap();
 

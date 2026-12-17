@@ -355,7 +355,7 @@ fn approve_terminal_and_agent_env_guards() {
         body: "Use transact.".into(),
         ..Default::default()
     };
-    st.apply(&WalRecord::UpsertLesson(l));
+    st.apply(&WalRecord::upsert_lesson(l));
 
     let mut non_tty = FakeTerm {
         interactive: false,
@@ -605,7 +605,7 @@ fn slice_b_twelve_candidates_lifecycle_reject_episode_gate_and_plain_surface() {
     append_records(
         &repo.join(".praxis"),
         Some(&repo),
-        &[WalRecord::UpsertLesson(act_l)],
+        &[WalRecord::upsert_lesson(act_l)],
     )
     .unwrap();
     let (rej_act, era) = mcp_call(
@@ -767,7 +767,7 @@ fn slice_c_constitution_validation_locking_prose_timeout_and_paths() {
     append_records(
         &repo.join(".praxis"),
         Some(&repo),
-        &[WalRecord::UpsertLesson(act)],
+        &[WalRecord::upsert_lesson(act)],
     )
     .unwrap();
     let mut srv = PraxisMcpServer::new(Some(repo.clone()), Access::ReadWrite)
@@ -1088,7 +1088,7 @@ fn pass1_adversarial_fixes() {
     append_records(
         &repo.join(".praxis"),
         Some(&repo),
-        &[WalRecord::UpsertLesson(active_lsn)],
+        &[WalRecord::upsert_lesson(active_lsn)],
     )
     .unwrap();
 
@@ -1384,7 +1384,7 @@ fn pass2_adversarial_fixes() {
         ..Default::default()
     });
     g_lsn.stamp = g_lsn.compute_stamp();
-    append_records(&home, None, &[WalRecord::UpsertLesson(g_lsn)]).unwrap();
+    append_records(&home, None, &[WalRecord::upsert_lesson(g_lsn)]).unwrap();
 
     let (_, sel0, _) = cli(&repo, &home, &["select", "--files", "src/store.rs"]);
     assert!(sel0
@@ -1429,6 +1429,117 @@ fn pass2_adversarial_fixes() {
         .is_some_and(|a| a
             .iter()
             .any(|x| x.get("id") == Some(&JsonValue::Str("lsn_global_keep".into())))));
+
+    // Pass 3 Finding 1 [HIGH]: CLI & MCP `candidates import` cannot shadow an active global lesson
+    let md_shadow = td.path().join("shadow_notes.md");
+    fs::write(
+        &md_shadow,
+        "# Notes\n\n## Lessons\n\n- **Always verify lock order**: Never take nested locks in opposite order.\n",
+    )
+    .unwrap();
+    // Dry-run import once to obtain the exact deterministic candidate ID produced by the parser,
+    // then install that same ID as an active ratified lesson in `home` (global store).
+    let (dry_c, dry_j, _) = cli(
+        &repo,
+        &home,
+        &[
+            "candidates",
+            "import",
+            "--markdown",
+            md_shadow.to_str().unwrap(),
+            "--heading",
+            "Lessons",
+            "--dry-run",
+        ],
+    );
+    assert_eq!(dry_c, 0);
+    let det_id = dry_j
+        .get("imported_ids")
+        .and_then(JsonValue::as_array)
+        .and_then(|a| a.first())
+        .and_then(JsonValue::as_str)
+        .expect("dry-run must report candidate id")
+        .to_string();
+    let mut g_imp = Lesson {
+        id: det_id.clone(),
+        summary: "Always verify lock order".into(),
+        body: "Never take nested locks in opposite order.".into(),
+        state: LessonState::Ratified,
+        scope: "domain:rust".into(),
+        version: 1,
+        is_current: true,
+        ..Default::default()
+    };
+    g_imp.match_spec.path_globs = vec!["src/*.rs".into()];
+    g_imp.activation = Some(Activation {
+        by: BY_PERSON.into(),
+        at_ms: 1,
+        text: g_imp.text_stamp(),
+        evidence: Vec::new(),
+        approver: "tester".into(),
+        ..Default::default()
+    });
+    g_imp.stamp = g_imp.compute_stamp();
+    append_records(&home, None, &[WalRecord::upsert_lesson(g_imp)]).unwrap();
+
+    // CLI candidates import must skip the candidate matching the global lesson ID
+    let (ci_c, ci_j, _) = cli(
+        &repo,
+        &home,
+        &[
+            "candidates",
+            "import",
+            "--markdown",
+            md_shadow.to_str().unwrap(),
+            "--heading",
+            "Lessons",
+        ],
+    );
+    assert_eq!(ci_c, 0);
+    assert_eq!(ci_j.get("imported_count"), Some(&JsonValue::Int(0)));
+    assert_eq!(ci_j.get("skipped_existing"), Some(&JsonValue::Int(1)));
+
+    // MCP praxis_candidates_import must also skip it (never create an inactive local shadow)
+    let md_rel = repo.join("shadow_notes.md");
+    fs::copy(&md_shadow, &md_rel).unwrap();
+    let (mcp_imp_txt, mcp_imp_err) = mcp_call(
+        &mut srv,
+        "praxis_candidates_import",
+        r#"{"markdown_file":"shadow_notes.md","heading":"Lessons"}"#,
+    );
+    assert!(!mcp_imp_err, "unexpected MCP import error: {mcp_imp_txt}");
+    let mcp_imp_j = unfence(&mcp_imp_txt);
+    assert_eq!(mcp_imp_j.get("imported_count"), Some(&JsonValue::Int(0)));
+    assert_eq!(mcp_imp_j.get("skipped_existing"), Some(&JsonValue::Int(1)));
+
+    // And even if an inactive local candidate with the same ID existed on disk,
+    // select / merge_lessons keeps the active global lesson active!
+    let mut local_shadow = Lesson {
+        id: det_id.clone(),
+        summary: "Inactive local shadow".into(),
+        body: "Should not silence active global lesson.".into(),
+        state: LessonState::Candidate,
+        scope: format!("repo:{}", git_util::project_id(&repo)),
+        version: 1,
+        is_current: true,
+        ..Default::default()
+    };
+    local_shadow.stamp = local_shadow.compute_stamp();
+    append_records(
+        &repo.join(".praxis"),
+        Some(&repo),
+        &[WalRecord::upsert_lesson(local_shadow)],
+    )
+    .unwrap();
+    let (_, sel_p3, _) = cli(&repo, &home, &["select", "--files", "src/store.rs"]);
+    assert!(
+        sel_p3
+            .get("lessons")
+            .and_then(JsonValue::as_array)
+            .is_some_and(|a| a.iter().any(|x| x.get("id") == Some(&JsonValue::Str(det_id.clone())))),
+        "active global lesson must remain active in select despite local candidate shadow: {sel_p3}"
+    );
+    let _ = fs::remove_file(&md_rel);
 
     // Pass 2 Finding 3 [HIGH]: `/* ok */ x = 1; /* end */` is CODE -> TARGETED_TEST_REQUIRED
     fs::write(

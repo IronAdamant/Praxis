@@ -276,15 +276,24 @@ json_structs! {
 /// Append-only WAL mutation record applied deterministically onto [`StoreState`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum WalRecord {
-    AppendEpisode(Episode),
-    UpsertLesson(Lesson),
-    UpsertOracle(OraclePack),
+    AppendEpisode(Box<Episode>),
+    UpsertLesson(Box<Lesson>),
+    UpsertOracle(Box<OraclePack>),
     AddTombstone(Tombstone),
     UpsertCluster(PendingDistillationCluster),
     RemoveCluster { id: String },
 }
 
 impl WalRecord {
+    pub fn append_episode(e: Episode) -> Self {
+        Self::AppendEpisode(Box::new(e))
+    }
+    pub fn upsert_lesson(l: Lesson) -> Self {
+        Self::UpsertLesson(Box::new(l))
+    }
+    pub fn upsert_oracle(o: OraclePack) -> Self {
+        Self::UpsertOracle(Box::new(o))
+    }
     pub fn to_json(&self) -> JsonValue {
         let obj =
             |op: &str, k, v| JsonValue::object(vec![("op", JsonValue::Str(op.into())), (k, v)]);
@@ -301,9 +310,9 @@ impl WalRecord {
         let g = |k| v.get(k).ok_or_else(|| PraxisError::parse(k));
         let gs = |k| g(k)?.as_str().ok_or_else(|| PraxisError::parse(k));
         match gs("op")? {
-            "append_episode" => Ok(Self::AppendEpisode(Episode::from_json(g("data")?)?)),
-            "upsert_lesson" => Ok(Self::UpsertLesson(Lesson::from_json(g("data")?)?)),
-            "upsert_oracle" => Ok(Self::UpsertOracle(OraclePack::from_json(g("data")?)?)),
+            "append_episode" => Ok(Self::append_episode(Episode::from_json(g("data")?)?)),
+            "upsert_lesson" => Ok(Self::upsert_lesson(Lesson::from_json(g("data")?)?)),
+            "upsert_oracle" => Ok(Self::upsert_oracle(OraclePack::from_json(g("data")?)?)),
             "add_tombstone" => Ok(Self::AddTombstone(Tombstone::from_json(g("data")?)?)),
             "upsert_cluster" => {
                 let c = PendingDistillationCluster::from_json(g("data")?)?;
@@ -409,17 +418,17 @@ impl StoreState {
         match record {
             WalRecord::AppendEpisode(ep) => {
                 self.next_seq = self.next_seq.max(ep.seq.saturating_add(1));
-                self.episodes.push(ep.clone());
+                self.episodes.push((**ep).clone());
             }
             WalRecord::UpsertLesson(l) => {
-                if let Some(mut prev) = self.lessons.insert(l.id.clone(), l.clone()) {
+                if let Some(mut prev) = self.lessons.insert(l.id.clone(), (**l).clone()) {
                     if prev.version != l.version {
                         prev.is_current = false;
                         self.lesson_history.push(prev);
                     }
                 }
             }
-            WalRecord::UpsertOracle(o) => _ = self.oracles.insert(o.id.clone(), o.clone()),
+            WalRecord::UpsertOracle(o) => _ = self.oracles.insert(o.id.clone(), (**o).clone()),
             WalRecord::AddTombstone(t) => _ = self.tombstones.insert(t.hash.clone(), t.clone()),
             WalRecord::UpsertCluster(c) => {
                 _ = self.pending_clusters.insert(c.id.clone(), c.clone())
@@ -483,9 +492,9 @@ mod tests {
         let ts = Tombstone::from_json(&pj(&format!(r#"{{"hash":"{h1}"}}"#))).unwrap();
         let cl = PendingDistillationCluster::from_json(&pj(r#"{"id":"cl_1"}"#)).unwrap();
         let recs = [
-            AppendEpisode(ep),
-            UpsertLesson(lsn),
-            UpsertOracle(orc),
+            WalRecord::append_episode(ep),
+            WalRecord::upsert_lesson(lsn),
+            WalRecord::upsert_oracle(orc),
             AddTombstone(ts),
             UpsertCluster(cl),
         ];

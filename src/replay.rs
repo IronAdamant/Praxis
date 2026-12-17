@@ -90,7 +90,7 @@ fn parse_jsonl_line(line: &str, line_no: usize) -> Result<WalRecord, PraxisError
             .map_err(|e| PraxisError::parse(format!("replay line {line_no}: {}", e.message)))
     } else {
         Episode::from_json(&val)
-            .map(WalRecord::AppendEpisode)
+            .map(WalRecord::append_episode)
             .map_err(|e| PraxisError::parse(format!("replay line {line_no}: {}", e.message)))
     }
 }
@@ -118,7 +118,7 @@ pub fn replay_jsonl(bundle: &str, c: &Constitution) -> Result<ReplayReport, Prax
                 if ep.seq == 0 {
                     ep.seq = state.next_seq;
                 }
-                let ep_clone = ep.clone();
+                let ep_clone = (**ep).clone();
                 state.apply(&rec);
                 let rev = evaluate_immediate_reverts(&state, c, &ep_clone);
                 apply_all(&mut state, &rev.records);
@@ -213,15 +213,15 @@ pub fn export_bundle_jsonl(state: &StoreState) -> String {
         push(WalRecord::AddTombstone(t.clone()));
     }
     for o in state.oracles.values() {
-        push(WalRecord::UpsertOracle(o.clone()));
+        push(WalRecord::upsert_oracle(o.clone()));
     }
     let mut hist = state.lesson_history.clone();
     hist.sort_by(|a, b| a.id.cmp(&b.id).then_with(|| a.version.cmp(&b.version)));
     for h in hist {
-        push(WalRecord::UpsertLesson(h));
+        push(WalRecord::upsert_lesson(h));
     }
     for l in state.lessons.values() {
-        push(WalRecord::UpsertLesson(l.clone()));
+        push(WalRecord::upsert_lesson(l.clone()));
     }
     for cl in state.pending_clusters.values() {
         push(WalRecord::UpsertCluster(cl.clone()));
@@ -229,7 +229,7 @@ pub fn export_bundle_jsonl(state: &StoreState) -> String {
     let mut eps = state.episodes.clone();
     eps.sort_by(|a, b| a.seq.cmp(&b.seq).then_with(|| a.id.cmp(&b.id)));
     for ep in eps {
-        push(WalRecord::AppendEpisode(ep));
+        push(WalRecord::append_episode(ep));
     }
     out
 }
@@ -314,7 +314,7 @@ mod tests {
         orc.telemetry.catches = 3;
         let mut lines = Vec::new();
         // Mix typed WalRecord lines and raw Episode JSON lines
-        lines.push(WalRecord::UpsertLesson(lsn).to_json().to_json_string());
+        lines.push(WalRecord::upsert_lesson(lsn).to_json().to_json_string());
         for i in 1..=5 {
             let mut e = mk_ep(i, i <= 3, CanaryArm::None, None, 1);
             if i == 1 {
@@ -335,7 +335,7 @@ mod tests {
                     .to_json_string(),
             );
         }
-        lines.push(WalRecord::UpsertOracle(orc).to_json().to_json_string());
+        lines.push(WalRecord::upsert_oracle(orc).to_json().to_json_string());
         let lf_bundle = format!("{}\n", lines.join("\n"));
         let crlf_bundle = lf_bundle.replace('\n', "\r\n");
 
@@ -355,14 +355,14 @@ mod tests {
 
         // Export determinism + fail-loud corrupt line
         let mut st = StoreState::new();
-        st.apply(&WalRecord::AppendEpisode(mk_ep(
+        st.apply(&WalRecord::append_episode(mk_ep(
             2,
             true,
             CanaryArm::None,
             None,
             0,
         )));
-        st.apply(&WalRecord::AppendEpisode(mk_ep(
+        st.apply(&WalRecord::append_episode(mk_ep(
             1,
             false,
             CanaryArm::None,

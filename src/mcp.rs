@@ -481,7 +481,7 @@ mod tests {
         append_records(
             &dir.join(".praxis"),
             None,
-            &[WalRecord::UpsertLesson(poison)],
+            &[WalRecord::upsert_lesson(poison)],
         )
         .unwrap();
         for tool in ["praxis_inspect", "praxis_select"] {

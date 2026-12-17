@@ -48,7 +48,15 @@ fn floors_slots_isolation_graduation_quarantine_drift_and_pruning() {
         rep.records.iter().for_each(|x| st.apply(x));
         rep
     };
-    (1..=5).for_each(|i| st.apply(&WalRecord::AppendEpisode(ep(i, "g4", "none", None, i <= 3))));
+    (1..=5).for_each(|i| {
+        st.apply(&WalRecord::append_episode(ep(
+            i,
+            "g4",
+            "none",
+            None,
+            i <= 3,
+        )))
+    });
     let (mut lc, mut lh) = (lsn("lc", Candidate, "Fix"), lsn("lh", Candidate, "Style"));
     (lc.provenance.causal_proof_count, lh.transferability) = (1, Transferability::ModelHeuristic);
     for x in [
@@ -57,7 +65,7 @@ fn floors_slots_isolation_graduation_quarantine_drift_and_pruning() {
         lsn("l3", Candidate, "C3"),
         lsn("lz", Candidate, "C4"),
     ] {
-        st.apply(&WalRecord::UpsertLesson(x));
+        st.apply(&WalRecord::upsert_lesson(x));
     }
     let fast = EvaluateOptions {
         cohort_size: Some(2),
@@ -82,7 +90,7 @@ fn floors_slots_isolation_graduation_quarantine_drift_and_pruning() {
 
     // Mid-canary model switch isolation: 2 g4 + 2 cf stays Canary; 3rd g4 ratifies & opens slot for lz
     (6..=7).for_each(|i| {
-        st.apply(&WalRecord::AppendEpisode(ep(
+        st.apply(&WalRecord::append_episode(ep(
             i,
             "g4",
             "treatment",
@@ -91,7 +99,7 @@ fn floors_slots_isolation_graduation_quarantine_drift_and_pruning() {
         )))
     });
     (8..=9).for_each(|i| {
-        st.apply(&WalRecord::AppendEpisode(ep(
+        st.apply(&WalRecord::append_episode(ep(
             i,
             "cf",
             "treatment",
@@ -101,7 +109,7 @@ fn floors_slots_isolation_graduation_quarantine_drift_and_pruning() {
     });
     ev(&mut st, None, &def);
     assert_eq!(st.lessons["lc"].state, Canary);
-    st.apply(&WalRecord::AppendEpisode(ep(
+    st.apply(&WalRecord::append_episode(ep(
         10,
         "g4",
         "treatment",
@@ -127,7 +135,7 @@ fn floors_slots_isolation_graduation_quarantine_drift_and_pruning() {
     (o1.telemetry.catches, ob.telemetry.fixture_defect_count) = (3, 2);
     [o1, ob]
         .into_iter()
-        .for_each(|x| st.apply(&WalRecord::UpsertOracle(x)));
+        .for_each(|x| st.apply(&WalRecord::upsert_oracle(x)));
     ev(&mut st, None, &def);
     assert_eq!(
         (st.lessons["lc"].state, st.oracles["ob"].state),
@@ -153,11 +161,11 @@ fn floors_slots_isolation_graduation_quarantine_drift_and_pruning() {
     g("-c user.name=p -c user.email=p@x commit -q -m 1");
     let mut la = lsn("la", Ratified, "A");
     la.anchor_files = vec!["src/missing.rs".into()];
-    st.apply(&WalRecord::UpsertLesson(la.clone()));
+    st.apply(&WalRecord::upsert_lesson(la.clone()));
     ev(&mut st, Some(&dir), &def);
     assert_eq!(st.lessons["la"].state, StaleAnchor);
     (la.anchor_files, la.state) = (vec!["src/a.rs".into()], StaleAnchor);
-    st.apply(&WalRecord::UpsertLesson(la));
+    st.apply(&WalRecord::upsert_lesson(la));
     ev(&mut st, Some(&dir), &def);
     assert_eq!(st.lessons["la"].state, Ratified);
     let _ = std::fs::remove_dir_all(&dir);
@@ -175,7 +183,7 @@ fn floors_slots_isolation_graduation_quarantine_drift_and_pruning() {
     );
     [mh, cf]
         .into_iter()
-        .for_each(|x| st.apply(&WalRecord::UpsertLesson(x)));
+        .for_each(|x| st.apply(&WalRecord::upsert_lesson(x)));
     ev(&mut st, None, &def);
     assert!(
         st.lessons["mh"].state == Ratified

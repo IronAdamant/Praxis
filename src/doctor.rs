@@ -402,7 +402,7 @@ mod tests {
         v.get(k).and_then(JsonValue::as_bool).unwrap()
     }
     fn ep(n: u64) -> WalRecord {
-        WalRecord::AppendEpisode(Episode {
+        WalRecord::append_episode(Episode {
             id: format!("ep_{n}"),
             seq: n,
             ..Default::default()

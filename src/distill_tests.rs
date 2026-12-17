@@ -50,7 +50,7 @@ fn distill_validation_clusters_capsules_and_agent_drafts() {
         mk_e("ep_2", 2, "raw_err", false, false, ""),
         mk_e("ep_3", 3, "win_rename", true, true, ""),
     ] {
-        st.apply(&WalRecord::AppendEpisode(e));
+        st.apply(&WalRecord::append_episode(e));
     }
     let cap = |cf: &str, de: &str, ek: &str| {
         let mut f = FailureCapsuleData::default();

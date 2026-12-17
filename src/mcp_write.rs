@@ -158,7 +158,7 @@ pub(super) fn do_ingest(paths: &StorePaths, a: &JsonValue) -> TRes {
             ep_l.seq = cur.next_seq;
         }
         let mut after = cur.clone();
-        let app = WalRecord::AppendEpisode(ep_l.clone());
+        let app = WalRecord::append_episode(ep_l.clone());
         after.apply(&app);
         let rev = fitness::evaluate_immediate_reverts(&after, &c.con, &ep_l);
         let mut recs = vec![app];

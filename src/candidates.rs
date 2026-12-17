@@ -125,9 +125,11 @@ fn build_candidate(raw: RawCandidate, project_id: &str, now_ms: u64) -> Lesson {
     l
 }
 
-/// Extract raw candidates from `sources`, then prepare validated WAL records against `st`.
+/// Extract raw candidates from `sources`, then prepare validated WAL records against `st`
+/// (and optional `global` store so imports never shadow global lessons or bypass global tombstones).
 pub fn import_candidates(
     st: &StoreState,
+    global: Option<&StoreState>,
     c: &Constitution,
     project_id: &str,
     sources: &[ImportSource],
@@ -160,7 +162,11 @@ pub fn import_candidates(
 
     let mut existing_shas: BTreeSet<String> = BTreeSet::new();
     let mut tombstoned_shas: BTreeSet<String> = BTreeSet::new();
-    for l in st.lessons.values() {
+    for l in st
+        .lessons
+        .values()
+        .chain(global.into_iter().flat_map(|g| g.lessons.values()))
+    {
         if let Some(src) = &l.provenance.source {
             if l.state == LessonState::Tombstoned {
                 tombstoned_shas.insert(src.sha256.clone());
@@ -182,18 +188,20 @@ pub fn import_candidates(
             .as_ref()
             .map(|s| s.sha256.clone())
             .unwrap_or_default();
+        let th = cand.tombstone_hash();
 
-        if tombstoned_shas.contains(&sha)
-            || working.tombstones.contains_key(&cand.tombstone_hash())
-            || working
-                .lessons
-                .get(&cand.id)
-                .is_some_and(|l| l.state == LessonState::Tombstoned)
-        {
+        let is_tomb = |s: &StoreState| {
+            s.tombstones.contains_key(&th)
+                || s.lessons
+                    .get(&cand.id)
+                    .is_some_and(|l| l.state == LessonState::Tombstoned)
+        };
+        if tombstoned_shas.contains(&sha) || is_tomb(&working) || global.is_some_and(is_tomb) {
             rep.skipped_tombstoned += 1;
             continue;
         }
         if working.lessons.contains_key(&cand.id)
+            || global.is_some_and(|g| g.lessons.contains_key(&cand.id))
             || existing_shas.contains(&sha)
             || !seen_ids.insert(cand.id.clone())
         {
@@ -207,7 +215,7 @@ pub fn import_candidates(
                 prep.state = LessonState::Candidate;
                 prep.activation = None;
                 prep.stamp = prep.compute_stamp();
-                let rec = WalRecord::UpsertLesson(prep.clone());
+                let rec = WalRecord::upsert_lesson(prep.clone());
                 working.apply(&rec);
                 existing_shas.insert(sha);
                 rep.imported.push(prep.id);

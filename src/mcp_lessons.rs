@@ -95,7 +95,15 @@ pub(super) fn do_candidates_import(paths: &StorePaths, a: &crate::velum::json::J
     let pid = git_util::project_id(root);
     let ts = now_ms();
     if dry {
-        let rep = import_candidates(&c.view.local, &c.con, &pid, &sources, ts).map_err(pe)?;
+        let rep = import_candidates(
+            &c.view.local,
+            Some(&c.view.global),
+            &c.con,
+            &pid,
+            &sources,
+            ts,
+        )
+        .map_err(pe)?;
         let mut j = rep.to_json();
         j.set_key("dry_run", Bool(true));
         return ok_j(j);
@@ -105,7 +113,7 @@ pub(super) fn do_candidates_import(paths: &StorePaths, a: &crate::velum::json::J
         .as_deref()
         .ok_or_else(|| inv("no project store dir"))?;
     let (st, rep) = store::transact(pd, c.repo.as_deref(), |cur| {
-        let rep = import_candidates(cur, &c.con, &pid, &sources, ts)?;
+        let rep = import_candidates(cur, Some(&c.view.global), &c.con, &pid, &sources, ts)?;
         let recs = rep.records.clone();
         Ok((recs, rep))
     })

@@ -409,7 +409,7 @@ pub fn distill_state(
             match validate_and_prepare_lesson(&work, c, d, pid) {
                 Ok(l) => {
                     cov.insert(nk.clone());
-                    let rec = WalRecord::UpsertLesson(l.clone());
+                    let rec = WalRecord::upsert_lesson(l.clone());
                     work.apply(&rec);
                     out.new_candidates.push(l);
                     out.records.push(rec);
@@ -501,7 +501,7 @@ pub fn submit_agent_draft(
     let prep = validate_and_prepare_lesson(st, c, d, pid)?;
     let ek = &prep.match_spec.error_keys;
     let ks = ek.iter().map(|k| norm_key(k)).collect();
-    let mut recs = vec![WalRecord::UpsertLesson(prep)];
+    let mut recs = vec![WalRecord::upsert_lesson(prep)];
     rm_clusters(st, &ks, &mut recs);
     Ok(recs)
 }

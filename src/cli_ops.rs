@@ -220,7 +220,7 @@ pub(crate) fn persist_ep(
         }
         let seq = ep_l.seq;
         let mut after = cur.clone();
-        let app = WalRecord::AppendEpisode(ep_l.clone());
+        let app = WalRecord::append_episode(ep_l.clone());
         after.apply(&app);
         let rev = evaluate_immediate_reverts(&after, c, &ep_l);
         let hit = !rev.transitions.is_empty();
@@ -281,7 +281,7 @@ pub fn cmd_init(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
 
 pub fn cmd_ingest(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     let (lc, m) = (ctx.const_ro()?, ctx.merged_ro()?);
-    let lmap = merge_maps(&m.global.lessons, &m.local.lessons);
+    let lmap = store::merge_lessons(&m.global.lessons, &m.local.lessons);
     let mut ep = match &o.episode_file {
         Some(p) => {
             let e = Episode::from_json(&JsonValue::parse(&read_text(p)?)?)?;

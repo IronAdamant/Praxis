@@ -283,7 +283,7 @@ fn prepare_domain(
         lesson_id: p.id.clone(),
         scope,
         payload,
-        records: vec![WalRecord::UpsertLesson(p)],
+        records: vec![WalRecord::upsert_lesson(p)],
     })
 }
 
@@ -468,7 +468,7 @@ mod tests {
             StoreState::new(),
             StoreState::new(),
         );
-        loc.apply(&WalRecord::UpsertLesson(rat(
+        loc.apply(&WalRecord::upsert_lesson(rat(
             "l1",
             "pa",
             "Drop handle before rename.",
@@ -491,7 +491,7 @@ mod tests {
             mn.payload.get("action").and_then(JsonValue::as_str),
             Some("draft")
         );
-        glb.apply(&WalRecord::UpsertLesson(rat(
+        glb.apply(&WalRecord::upsert_lesson(rat(
             "l2",
             "pb",
             "Drop handle before rename.",
@@ -509,7 +509,7 @@ mod tests {
         assert_eq!((dom.scope.as_str(), dom.records.len()), ("domain:rust", 1));
         let mut tomb = rat("lt", "pa", "Bad", "Never");
         tomb.state = LessonState::Tombstoned;
-        loc.apply(&WalRecord::UpsertLesson(tomb));
+        loc.apply(&WalRecord::upsert_lesson(tomb));
         let mt = prepare_promotion(&loc, None, &c, "lt", PromoteTarget::Mnema, None).unwrap();
         assert_eq!(
             mt.payload.get("action").and_then(JsonValue::as_str),

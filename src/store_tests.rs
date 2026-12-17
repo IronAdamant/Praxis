@@ -4,7 +4,7 @@ use crate::velum::crypto::id_hex;
 use std::process::Command;
 
 fn ep(n: u64) -> WalRecord {
-    WalRecord::AppendEpisode(Episode {
+    WalRecord::append_episode(Episode {
         id: format!("ep_{n:06}"),
         seq: n,
         ..Default::default()
@@ -12,7 +12,7 @@ fn ep(n: u64) -> WalRecord {
 }
 
 fn lv(v: u32) -> WalRecord {
-    WalRecord::UpsertLesson(Lesson {
+    WalRecord::upsert_lesson(Lesson {
         id: "lsn_1".into(),
         version: v,
         ..Default::default()
@@ -85,13 +85,13 @@ fn store_full_lifecycle_crash_concurrency_and_symlinks() {
         ..Default::default()
     };
     assert_eq!(
-        append_records(&dir, Some(&root), &[WalRecord::UpsertLesson(bl)])
+        append_records(&dir, Some(&root), &[WalRecord::upsert_lesson(bl)])
             .unwrap_err()
             .code,
         BodyTooLarge
     );
     assert_eq!(
-        append_records(&dir, Some(&root), &[WalRecord::AppendEpisode(be)])
+        append_records(&dir, Some(&root), &[WalRecord::append_episode(be)])
             .unwrap_err()
             .code,
         FrameTooLarge

@@ -432,6 +432,22 @@ pub fn compact_store(dir: &Path) -> Res<StoreState> {
     Ok(st)
 }
 
+/// Merge global and local lesson maps so an inactive local candidate can never shadow
+/// an active (`is_active()`) global or domain lesson with the same ID.
+pub fn merge_lessons(
+    global: &std::collections::BTreeMap<String, crate::schema::Lesson>,
+    local: &std::collections::BTreeMap<String, crate::schema::Lesson>,
+) -> std::collections::BTreeMap<String, crate::schema::Lesson> {
+    let mut out = global.clone();
+    for (k, v) in local {
+        if out.get(k).is_some_and(crate::schema::Lesson::is_active) && !v.is_active() {
+            continue;
+        }
+        out.insert(k.clone(), v.clone());
+    }
+    out
+}
+
 /// Strictly `#153` read-only store health inspection.
 pub fn inspect_store_health(dir: &Path) -> StoreHealth {
     let mut h = StoreHealth::default();
