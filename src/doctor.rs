@@ -1,7 +1,6 @@
 //! Store readiness, WAL/CRC verification, constitution checks, and sibling diagnostics.
 
 use std::fmt;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::adapters_suite::{
@@ -79,13 +78,12 @@ fn check_symlinks(
     gh: Option<&StoreHealth>,
 ) -> Vec<String> {
     let mut out = Vec::new();
-    let under = proj.starts_with(repo)
-        || fs::canonicalize(repo)
-            .ok()
-            .is_some_and(|c| proj.starts_with(&c));
-    if repo.exists() && under {
-        let rel = proj.strip_prefix(repo).unwrap_or(proj);
-        if let Err(e) = check_no_symlink_components(repo, rel) {
+    if let Some(rel) = repo
+        .exists()
+        .then(|| crate::path_norm::rel_under_root(repo, proj))
+        .flatten()
+    {
+        if let Err(e) = check_no_symlink_components(repo, &rel) {
             out.push(e.to_string());
         }
     } else if is_sym(proj) {
@@ -394,6 +392,7 @@ mod tests {
     use crate::schema::{Episode, WalRecord};
     use crate::store::{append_records, compact_store, init_store};
     use crate::velum::crypto::id_hex;
+    use std::fs;
 
     fn js<'a>(v: &'a JsonValue, k: &str) -> &'a str {
         v.get(k).and_then(JsonValue::as_str).unwrap()

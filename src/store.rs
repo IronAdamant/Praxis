@@ -119,9 +119,8 @@ fn write_new(p: &Path, b: &[u8]) -> Res<bool> {
 
 fn check_dir(dir: &Path, repo: Option<&Path>) -> Res<bool> {
     if let Some(r) = repo.filter(|r| r.exists()) {
-        let cr = fs::canonicalize(r).ok();
-        if dir.starts_with(r) || cr.is_some_and(|c| dir.starts_with(&c)) {
-            check_no_symlink_components(r, dir.strip_prefix(r).unwrap_or(dir))?;
+        if let Some(rel) = crate::path_norm::rel_under_root(r, dir) {
+            check_no_symlink_components(r, &rel)?;
         }
     }
     match fs::symlink_metadata(dir) {

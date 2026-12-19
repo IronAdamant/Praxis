@@ -116,11 +116,33 @@ pub fn normalize_repo_rel(repo_root: Option<&Path>, raw: &str) -> String {
         None
     };
     let r_raw = normalize_posix_rel(&strip_windows_device_prefix(&root.to_string_lossy()));
-    let r_can = fs::canonicalize(root)
-        .ok()
+    let canon_root = fs::canonicalize(root).ok();
+    let r_can = canon_root
+        .as_deref()
         .map(|c| normalize_posix_rel(&strip_windows_device_prefix(&c.to_string_lossy())));
     let rel = strip_root(&norm, &r_raw)
         .or_else(|| r_can.as_deref().and_then(|rc| strip_root(&norm, rc)))
+        .or_else(|| {
+            let cr = canon_root.as_deref()?;
+            let p = Path::new(&norm);
+            if !p.is_absolute() {
+                return None;
+            }
+            let mut prefix = PathBuf::new();
+            for comp in p.components() {
+                prefix.push(comp);
+                if matches!(comp, Component::Prefix(_)) {
+                    continue;
+                }
+                if fs::canonicalize(&prefix).ok().as_deref() == Some(cr) {
+                    let tail = p.strip_prefix(&prefix).ok()?;
+                    if !tail.as_os_str().is_empty() {
+                        return Some(normalize_posix_rel(&tail.to_string_lossy()));
+                    }
+                }
+            }
+            None
+        })
         .unwrap_or(norm);
     // Recover on-disk casing when the file exists inside `repo_root`.
     if !rel.starts_with('/') && !rel.starts_with("..") {
@@ -375,6 +397,32 @@ fn walk_confined(
         ));
     }
     Ok(cur)
+}
+
+/// If `target` is inside `root` (directly, via canonicalized `root`, or via a symlinked
+/// ancestor of `target` such as macOS `/var` -> `/private/var`), return its relative tail.
+pub fn rel_under_root(root: &Path, target: &Path) -> Option<PathBuf> {
+    if let Ok(r) = target.strip_prefix(root) {
+        return Some(r.to_path_buf());
+    }
+    let canon_root = fs::canonicalize(root).ok()?;
+    if let Ok(r) = target.strip_prefix(&canon_root) {
+        return Some(r.to_path_buf());
+    }
+    if !target.is_absolute() {
+        return None;
+    }
+    let mut prefix = PathBuf::new();
+    for comp in target.components() {
+        prefix.push(comp);
+        if matches!(comp, Component::Prefix(_)) {
+            continue;
+        }
+        if fs::canonicalize(&prefix).ok().as_deref() == Some(canon_root.as_path()) {
+            return target.strip_prefix(&prefix).ok().map(Path::to_path_buf);
+        }
+    }
+    None
 }
 
 /// Refuse any symlink component along `target` beneath `root` (`ErrorCode::SymlinkEscape`),
