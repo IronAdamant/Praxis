@@ -53,6 +53,22 @@ fn is_reserved_device(stem: &str) -> bool {
         .any(|d| t.eq_ignore_ascii_case(d))
 }
 
+fn check_ctrl_and_ads(raw: &str, seg: &str, name: &str, stem: &str) -> Result<(), PraxisError> {
+    if name.contains(':') {
+        return Err(conf_err(
+            raw,
+            format!("NTFS ADS smuggling rejected: '{seg}'"),
+        ));
+    }
+    if is_reserved_device(stem) {
+        return Err(conf_err(
+            raw,
+            format!("reserved Windows device name: '{seg}'"),
+        ));
+    }
+    Ok(())
+}
+
 /// Reject control chars, Win32 device namespace (`\\.\...`, non-drive/non-UNC `\\?\...`, or all
 /// `\\?\...` when `reject_all_verbatim`), NTFS ADS (`:` after optional drive prefix), and reserved
 /// Windows DOS device names (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `CLOCK$`, `COM1..9`,
@@ -87,23 +103,12 @@ pub fn check_safe_path(path: &Path, reject_all_verbatim: bool) -> Result<(), Pra
         if idx == 0 && !abs && !unc && is_drive_root(seg) {
             continue;
         }
-        if seg.contains(':') {
-            return Err(conf_err(
-                raw,
-                format!("NTFS ADS smuggling rejected: '{seg}'"),
-            ));
-        }
         let stem = seg
             .trim_end_matches([' ', '.'])
             .split('.')
             .next()
             .unwrap_or("");
-        if is_reserved_device(stem) {
-            return Err(conf_err(
-                raw,
-                format!("reserved Windows device name: '{seg}'"),
-            ));
-        }
+        check_ctrl_and_ads(&raw, seg, seg, stem)?;
     }
     Ok(())
 }
@@ -164,55 +169,29 @@ pub fn normalize_repo_rel(repo_root: Option<&Path>, raw: &str) -> String {
     };
     let strip_root = |p: &str, r: &str| -> Option<String> {
         let r = r.trim_end_matches('/');
-        if r.is_empty() {
-            return None;
-        }
-        let plen = p.len();
-        let rlen = r.len();
-        if plen > rlen
-            && p.is_char_boundary(rlen)
-            && p[..rlen].eq_ignore_ascii_case(r)
-            && p.as_bytes()[rlen] == b'/'
-        {
-            return Some(normalize_posix_rel(&p[rlen + 1..]));
-        }
-        None
+        let ok = !r.is_empty()
+            && p.len() > r.len()
+            && p.is_char_boundary(r.len())
+            && p[..r.len()].eq_ignore_ascii_case(r)
+            && p.as_bytes()[r.len()] == b'/';
+        ok.then(|| normalize_posix_rel(&p[r.len() + 1..]))
     };
-    let r_raw = normalize_posix_rel(&strip_windows_device_prefix(&root.to_string_lossy()));
+    let to_posix =
+        |p: &Path| normalize_posix_rel(&strip_windows_device_prefix(&p.to_string_lossy()));
+    let r_raw = to_posix(root);
     let canon_root = fs::canonicalize(root).ok();
-    let r_can = canon_root
-        .as_deref()
-        .map(|c| normalize_posix_rel(&strip_windows_device_prefix(&c.to_string_lossy())));
+    let r_can = canon_root.as_deref().map(to_posix);
     let rel = strip_root(&norm, &r_raw)
         .or_else(|| r_can.as_deref().and_then(|rc| strip_root(&norm, rc)))
         .or_else(|| {
-            let cr = canon_root.as_deref()?;
-            let p = Path::new(&norm);
-            if !p.is_absolute() {
-                return None;
-            }
-            let mut prefix = PathBuf::new();
-            for comp in p.components() {
-                prefix.push(comp);
-                if matches!(comp, Component::Prefix(_)) {
-                    continue;
-                }
-                if fs::canonicalize(&prefix).ok().as_deref() == Some(cr) {
-                    let tail = p.strip_prefix(&prefix).ok()?;
-                    if !tail.as_os_str().is_empty() {
-                        return Some(normalize_posix_rel(&tail.to_string_lossy()));
-                    }
-                }
-            }
-            None
+            let tail = strip_under_root(root, canon_root.as_deref()?, Path::new(&norm))?;
+            (!tail.as_os_str().is_empty()).then(|| normalize_posix_rel(&tail.to_string_lossy()))
         })
         .unwrap_or(norm);
     // Recover on-disk casing when the file exists inside `repo_root`.
     if !rel.starts_with('/') && !rel.starts_with("..") {
-        let cand = root.join(&rel);
-        if let (Ok(cc), Some(rc)) = (fs::canonicalize(&cand), r_can.as_deref()) {
-            let cs = normalize_posix_rel(&strip_windows_device_prefix(&cc.to_string_lossy()));
-            if let Some(exact) = strip_root(&cs, rc) {
+        if let (Ok(cc), Some(rc)) = (fs::canonicalize(root.join(&rel)), r_can.as_deref()) {
+            if let Some(exact) = strip_root(&to_posix(&cc), rc) {
                 return exact;
             }
         }
@@ -324,19 +303,35 @@ pub fn validate_windows_path(path: &str) -> Result<String, PraxisError> {
                 format!("trailing dot/space rejected: '{seg}'"),
             ));
         }
-        let stem = name.split('.').next().unwrap_or("");
-        if is_reserved_device(stem) {
-            return Err(conf_err(
-                path,
-                format!("reserved Windows device name: '{seg}'"),
-            ));
-        }
+        check_ctrl_and_ads(path, seg, name, name.split('.').next().unwrap_or(""))?;
     }
     let norm = normalize_ntfs_path(path);
     if norm.encode_utf16().count() >= WINDOWS_MAX_PATH_SAFE {
         return Err(len_err());
     }
     Ok(norm)
+}
+
+fn strip_under_root(root: &Path, canon_root: &Path, target: &Path) -> Option<PathBuf> {
+    if let Ok(r) = target
+        .strip_prefix(root)
+        .or_else(|_| target.strip_prefix(canon_root))
+    {
+        return Some(r.to_path_buf());
+    }
+    if !target.is_absolute() {
+        return None;
+    }
+    let mut prefix = PathBuf::new();
+    for comp in target.components() {
+        prefix.push(comp);
+        if !matches!(comp, Component::Prefix(_))
+            && fs::canonicalize(&prefix).ok().as_deref() == Some(canon_root)
+        {
+            return target.strip_prefix(&prefix).ok().map(Path::to_path_buf);
+        }
+    }
+    None
 }
 
 fn resolve_rel(root: &Path, canon_root: &Path, target: &Path) -> Result<PathBuf, PraxisError> {
@@ -365,28 +360,12 @@ fn resolve_rel(root: &Path, canon_root: &Path, target: &Path) -> Result<PathBuf,
         }
         return Ok(rel);
     }
-    if let Ok(r) = target
-        .strip_prefix(root)
-        .or_else(|_| target.strip_prefix(canon_root))
-    {
-        return Ok(r.to_path_buf());
-    }
-    let mut prefix = PathBuf::new();
-    for comp in target.components() {
-        prefix.push(comp);
-        if matches!(comp, Component::Prefix(_)) {
-            continue;
-        }
-        if fs::canonicalize(&prefix).ok().as_deref() == Some(canon_root) {
-            if let Ok(r) = target.strip_prefix(&prefix) {
-                return Ok(r.to_path_buf());
-            }
-        }
-    }
-    Err(conf_err(
-        target.display().to_string(),
-        format!("path escapes root {}", canon_root.display()),
-    ))
+    strip_under_root(root, canon_root, target).ok_or_else(|| {
+        conf_err(
+            target.display().to_string(),
+            format!("path escapes root {}", canon_root.display()),
+        )
+    })
 }
 
 fn has_praxis_comp(path: &Path) -> bool {
@@ -470,23 +449,7 @@ pub fn rel_under_root(root: &Path, target: &Path) -> Option<PathBuf> {
         return Some(r.to_path_buf());
     }
     let canon_root = fs::canonicalize(root).ok()?;
-    if let Ok(r) = target.strip_prefix(&canon_root) {
-        return Some(r.to_path_buf());
-    }
-    if !target.is_absolute() {
-        return None;
-    }
-    let mut prefix = PathBuf::new();
-    for comp in target.components() {
-        prefix.push(comp);
-        if matches!(comp, Component::Prefix(_)) {
-            continue;
-        }
-        if fs::canonicalize(&prefix).ok().as_deref() == Some(canon_root.as_path()) {
-            return target.strip_prefix(&prefix).ok().map(Path::to_path_buf);
-        }
-    }
-    None
+    strip_under_root(root, &canon_root, target)
 }
 
 /// Refuse any symlink component along `target` beneath `root` (`ErrorCode::SymlinkEscape`),
@@ -524,13 +487,13 @@ fn tokenize_glob(pat: &str) -> Vec<GlobTok> {
             while end < c.len() && c[end] == '*' {
                 end += 1;
             }
-            if end < c.len() && c[end] == '/' {
-                toks.push(GlobTok::AnyDir);
-                i = end + 1;
+            let (tok, next_i) = if end < c.len() && c[end] == '/' {
+                (GlobTok::AnyDir, end + 1)
             } else {
-                toks.push(GlobTok::DoubleStar);
-                i = end;
-            }
+                (GlobTok::DoubleStar, end)
+            };
+            toks.push(tok);
+            i = next_i;
         } else {
             toks.push(match c[i] {
                 '*' => GlobTok::Star,
@@ -544,12 +507,7 @@ fn tokenize_glob(pat: &str) -> Vec<GlobTok> {
 }
 
 fn norm_ref(s: &str) -> std::borrow::Cow<'_, str> {
-    if !s.contains('\\')
-        && !s.contains("//")
-        && !s.starts_with("./")
-        && !s.contains("/.")
-        && s != "."
-    {
+    if s != "." && !s.starts_with("./") && !["\\", "//", "/."].iter().any(|p| s.contains(p)) {
         std::borrow::Cow::Borrowed(s)
     } else {
         std::borrow::Cow::Owned(normalize_posix_rel(s))
@@ -562,8 +520,7 @@ pub fn glob_match(pattern: &str, path: &str) -> bool {
     let toks = tokenize_glob(&norm_ref(pattern));
     let s: Vec<char> = norm_ref(path).chars().collect();
     let n = s.len();
-    let mut prev = vec![false; n + 1];
-    let mut next = vec![false; n + 1];
+    let (mut prev, mut next) = (vec![false; n + 1], vec![false; n + 1]);
     prev[0] = true;
     for tok in toks {
         next.fill(false);
@@ -571,29 +528,19 @@ pub fn glob_match(pattern: &str, path: &str) -> bool {
         for j in 0..=n {
             match tok {
                 GlobTok::AnyDir => {
-                    if prev[j] {
-                        flag = true;
-                        next[j] = true;
-                    }
-                    if j > 0 && s[j - 1] == '/' && flag {
-                        next[j] = true;
-                    }
+                    flag |= prev[j];
+                    next[j] = prev[j] || (flag && j > 0 && s[j - 1] == '/');
                 }
                 GlobTok::TrailAnyDir => {
                     next[j] = flag || prev[j];
-                    if prev[j] && j < n && s[j] == '/' {
-                        flag = true;
-                    }
+                    flag |= prev[j] && j < n && s[j] == '/';
                 }
                 GlobTok::DoubleStar => {
                     flag |= prev[j];
                     next[j] = flag;
                 }
                 GlobTok::Star => {
-                    if j > 0 && s[j - 1] == '/' {
-                        flag = false;
-                    }
-                    flag |= prev[j];
+                    flag = (flag && !(j > 0 && s[j - 1] == '/')) || prev[j];
                     next[j] = flag;
                 }
                 GlobTok::QMark => next[j] = j > 0 && prev[j - 1] && s[j - 1] != '/',
