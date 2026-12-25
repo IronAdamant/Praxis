@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::path::Path;
 
+use crate::privacy_guard::redact_error_key;
 use crate::schema::{EpisodeSignals, FailureClass, FailureSignature, PraxisError, RiskTier};
 use crate::velum::crypto::sha256_hex;
 use crate::velum::json::JsonValue;
@@ -128,8 +129,9 @@ fn strip_ansi(raw: &str) -> Cow<'_, str> {
 }
 
 fn push_key(ks: &mut Vec<String>, raw: &str) {
+    let safe = redact_error_key(raw);
     let (mut out, mut sep) = (String::new(), true);
-    for ch in raw.trim().chars() {
+    for ch in safe.trim().chars() {
         match ch {
             c if c.is_ascii_alphanumeric() => (out.push(c.to_ascii_lowercase()), sep = false).0,
             _ if !sep => (out.push('_'), sep = true).0,
@@ -446,9 +448,13 @@ pub fn detect_languages(touched_files: &[String]) -> Vec<String> {
     out
 }
 
-/// Parse a generic JSON attestation (`EpisodeSignals` or `{"signals": ...}`), failing closed on honesty.
+/// Parse a generic JSON attestation (`EpisodeSignals`, `{"signals": ...}`, or real
+/// `Bilanx`/`Trammel` JSON receipts), failing closed on honesty.
 pub fn parse_attestation_json(raw: &str) -> Result<EpisodeSignals, PraxisError> {
     let val = JsonValue::parse(raw)?;
+    if let Some(res) = crate::receipts::parse_sibling_attestation(&val) {
+        return res;
+    }
     let tgt = val.get("signals").unwrap_or(&val);
     let mut s = EpisodeSignals::from_json(tgt)?;
     if tgt.get("tests_executed").is_none() && (s.tests_passed | s.tests_failed) > 0 {

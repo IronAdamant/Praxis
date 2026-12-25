@@ -1185,7 +1185,7 @@ fn pass1_adversarial_fixes() {
     fs::write(
         &orc_file,
         format!(
-            r#"{{"id":"orc_sleep_pipe","kind":"command_probe","summary":"sleep pipe","spec":{{"probe_type":"command_probe","timeout_ms":600,"commands":{sleep_cmd}}}}}"#
+            r#"{{"id":"orc_sleep_pipe","kind":"command_probe","state":"quarantined_oracle","summary":"sleep pipe","spec":{{"probe_type":"command_probe","timeout_ms":600,"commands":{sleep_cmd}}}}}"#
         ),
     )
     .unwrap();
@@ -1198,11 +1198,25 @@ fn pass1_adversarial_fixes() {
         .0,
         0
     );
+    // P-P2-10: quarantined_oracle command probe refuses CLI run without --allow-quarantined
+    let (qc, qj, _) = cli(&repo, &home, &["oracle", "run", "--id", "orc_sleep_pipe"]);
+    assert_eq!(qc, 1);
+    assert_eq!(
+        qj.get("error_code"),
+        Some(&JsonValue::Str("GATE_FAILED".into()))
+    );
     let t0 = Instant::now();
     let (oc, oj, _) = cli(
         &repo,
         &home,
-        &["oracle", "run", "--id", "orc_sleep_pipe", "--record"],
+        &[
+            "oracle",
+            "run",
+            "--id",
+            "orc_sleep_pipe",
+            "--allow-quarantined",
+            "--record",
+        ],
     );
     let elapsed = t0.elapsed();
     assert_eq!(oc, 1);

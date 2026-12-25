@@ -6,15 +6,19 @@ use praxis::velum::crypto::{hex_encode, sha256_hex, Sha256};
 use praxis::velum::json::JsonValue;
 use praxis::velum::stamp::{canonicalise, hash, verify, CanonError, Scheme, Stamp};
 
-const PINNED_VELUM_STAMP: &str = "352250cb82fbb047a5ade911cf73ff6a960dd879fd8d386ddd45530fc0599aa8";
+const PINNED_VELUM_STAMP: &str = "b69971e0c5502ac9048d9025aab92a94e30da5690e5231939d9045734ce78e6d";
 
 const EXPECTED_VELUM_FILES: &[&str] = &[
+    "compact.rs",
     "crypto.rs",
     "deflate.rs",
     "deflate_ooxml.rs",
     "deflate_pdf.rs",
     "deflate_zip.rs",
     "fence.rs",
+    "git_config.rs",
+    "git_union.rs",
+    "health.rs",
     "http.rs",
     "http_parse.rs",
     "json.rs",
@@ -23,6 +27,7 @@ const EXPECTED_VELUM_FILES: &[&str] = &[
     "mcp_dispatch.rs",
     "mod.rs",
     "os_tools.rs",
+    "os_tools_resolve.rs",
     "privacy.rs",
     "privacy_context.rs",
     "privacy_context_eval.rs",
@@ -33,6 +38,7 @@ const EXPECTED_VELUM_FILES: &[&str] = &[
     "privacy_tokens_more.rs",
     "privacy_tokens_prefixes.rs",
     "privacy_tokens_urls.rs",
+    "root.rs",
     "ssrf.rs",
     "stamp.rs",
     "toml.rs",
@@ -131,8 +137,8 @@ fn velum_verbatim_copy_matches_expected_sha256_stamp() {
     rs_entries.sort_by(|a, b| a.0.cmp(&b.0));
     assert_eq!(
         rs_entries.len(),
-        32,
-        "verbatim src/velum/ must contain exactly 32 *.rs files"
+        38,
+        "verbatim src/velum/ must contain exactly 38 *.rs files"
     );
 
     let actual_names: Vec<&str> = rs_entries.iter().map(|(n, _)| n.as_str()).collect();

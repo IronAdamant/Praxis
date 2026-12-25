@@ -37,7 +37,7 @@ fn custom_pack(id: &str, kind: OracleKind, spec: &str) -> OraclePack {
 #[test]
 fn real_builtins_defects_symlinks_timeout_and_quarantine() {
     let (packs, repo, clean) = (builtin_oracle_packs(), mk_repo("two"), mk_repo("cln"));
-    assert_eq!(packs.len(), 2);
+    assert_eq!(packs.len(), 3);
     for p in &packs {
         let r = run_oracle(p, &repo, true);
         assert!(p.state == OracleState::Active && p.stamp == p.compute_stamp() && r.passed);

@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use crate::git_util;
 use crate::velum::json::JsonValue::{self, Int, Null, Str};
 use crate::velum::mcp::{
-    handle_jsonrpc_line, ErrorClass, McpHandler, McpServerInfo, ToolResult, ToolSpec,
+    extract_oversized_id, handle_jsonrpc_line, ErrorClass, McpHandler, McpServerInfo, ToolResult,
+    ToolSpec, OVERSIZED_ID_PREFIX_BYTES,
 };
 
 #[path = "mcp_groups.rs"]
@@ -214,11 +215,12 @@ impl PraxisMcpServer {
         loop {
             match read_bounded(reader, MAX_LINE_BYTES)? {
                 Bounded::Eof => break,
-                Bounded::TooLong => {
-                    wln(&rpc_err(-32600, "request exceeds maximum line size"))?;
+                Bounded::TooLong(prefix) => {
+                    let id = extract_oversized_id(&prefix).unwrap_or(Null);
+                    wln(&rpc_err(id, -32600, "request exceeds maximum line size"))?;
                 }
                 Bounded::BadUtf8 => {
-                    wln(&rpc_err(-32700, "Parse error: invalid UTF-8"))?;
+                    wln(&rpc_err(Null, -32700, "Parse error: invalid UTF-8"))?;
                 }
                 Bounded::Line(line) => {
                     if self.refresh_config() {
@@ -262,7 +264,7 @@ impl McpHandler for PraxisMcpServer {
 enum Bounded {
     Eof,
     Line(String),
-    TooLong,
+    TooLong(Vec<u8>),
     BadUtf8,
 }
 
@@ -280,7 +282,13 @@ fn read_bounded<R: BufRead>(r: &mut R, max_b: usize) -> io::Result<Bounded> {
         let (chunk, step) = (nl.unwrap_or(avail.len()), nl.map_or(avail.len(), |i| i + 1));
         if !over {
             if buf.len() + chunk > max_b + 1 {
-                (over, buf) = (true, Vec::new());
+                over = true;
+                if buf.len() >= OVERSIZED_ID_PREFIX_BYTES {
+                    buf.truncate(OVERSIZED_ID_PREFIX_BYTES);
+                } else {
+                    let need = OVERSIZED_ID_PREFIX_BYTES - buf.len();
+                    buf.extend_from_slice(&avail[..chunk.min(need)]);
+                }
             } else {
                 buf.extend_from_slice(&avail[..chunk]);
             }
@@ -291,22 +299,23 @@ fn read_bounded<R: BufRead>(r: &mut R, max_b: usize) -> io::Result<Bounded> {
         }
     }
     if over {
-        return Ok(Bounded::TooLong);
+        return Ok(Bounded::TooLong(buf));
     }
     if buf.last() == Some(&b'\r') {
         buf.pop();
     }
     if buf.len() > max_b {
-        return Ok(Bounded::TooLong);
+        buf.truncate(OVERSIZED_ID_PREFIX_BYTES);
+        return Ok(Bounded::TooLong(buf));
     }
     Ok(String::from_utf8(buf).map_or(Bounded::BadUtf8, Bounded::Line))
 }
 
-fn rpc_err(code: i64, msg: &str) -> String {
+fn rpc_err(id: JsonValue, code: i64, msg: &str) -> String {
     let e = JsonValue::object(vec![("code", Int(code)), ("message", Str(msg.into()))]);
     JsonValue::object(vec![
         ("jsonrpc", Str("2.0".into())),
-        ("id", Null),
+        ("id", id),
         ("error", e),
     ])
     .to_json_string()

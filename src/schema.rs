@@ -9,12 +9,14 @@ use crate::velum::os_tools::ToolLedgerState;
 use crate::velum::stamp::{self, Scheme};
 use crate::velum::unicode::{tombstone_canonical, tombstone_hash};
 
-/// Expected combined CRLF-normalized SHA-256 stamp of verbatim `src/velum/` (32 files).
+/// Expected combined CRLF-normalized SHA-256 stamp of verbatim `src/velum/` (38 files).
 pub const VELUM_EXPECTED_STAMP: &str =
-    "352250cb82fbb047a5ade911cf73ff6a960dd879fd8d386ddd45530fc0599aa8";
+    "b69971e0c5502ac9048d9025aab92a94e30da5690e5231939d9045734ce78e6d";
 pub const SCHEMA_VERSION: u32 = 1;
 pub const MAX_WAL_FRAME_BYTES: usize = 1024 * 1024;
 pub const MAX_LESSON_BODY_BYTES: usize = 1200;
+/// Maximum episode sequence representable as a positive JSON `i64` without overflow.
+pub const MAX_SAFE_SEQ: u64 = i64::MAX as u64;
 
 #[macro_use]
 #[path = "schema_macros.rs"]
@@ -180,6 +182,7 @@ json_structs! {
     pub struct EvidenceRef {
         req tool: String, opt pointer: String, opt tree: String, opt passed: bool,
         opt tests: u32, opt command: String,
+        lean receipt_kind: String,
     }
     pub struct Activation {
         opt by: String, opt at_ms: u64, opt text: String, opt evidence: Vec<String>,
@@ -414,10 +417,23 @@ impl StoreState {
     pub fn new() -> Self {
         Self::default()
     }
+    /// Allocate the next server-assigned episode sequence, failing closed if the
+    /// positive `i64` sequence space is exhausted or would duplicate an existing `seq`.
+    pub fn alloc_next_seq(&self) -> Result<u64, PraxisError> {
+        let next = self.next_seq.max(1);
+        if next >= MAX_SAFE_SEQ || self.episodes.iter().any(|e| e.seq == next) {
+            return Err(PraxisError::new(
+                ErrorCode::CorruptWal,
+                "episode sequence space exhausted or corrupted",
+            ));
+        }
+        Ok(next)
+    }
     pub fn apply(&mut self, record: &WalRecord) {
         match record {
             WalRecord::AppendEpisode(ep) => {
-                self.next_seq = self.next_seq.max(ep.seq.saturating_add(1));
+                let candidate = ep.seq.saturating_add(1).min(MAX_SAFE_SEQ);
+                self.next_seq = self.next_seq.max(candidate).min(MAX_SAFE_SEQ);
                 self.episodes.push((**ep).clone());
             }
             WalRecord::UpsertLesson(l) => {

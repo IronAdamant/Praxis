@@ -49,6 +49,25 @@ impl StorePaths {
             .unwrap_or_else(store::resolve_global_store_dir);
         (r, p, g)
     }
+
+    pub fn for_args(&self, a: &JsonValue) -> Result<Self, ToolResult> {
+        let allow_home = abool(a, "allow_home_root", false);
+        let (valid, overridden) = crate::root_compact::resolve_mcp_root(
+            self.repo_root.as_deref(),
+            aget(a, "project_root"),
+            allow_home,
+        )
+        .map_err(pe)?;
+        Ok(Self {
+            repo_root: Some(valid),
+            project_dir: if overridden {
+                None
+            } else {
+                self.project_dir.clone()
+            },
+            global_dir: self.global_dir.clone(),
+        })
+    }
 }
 
 pub(super) fn js(s: impl Into<String>) -> JsonValue {
@@ -215,6 +234,11 @@ pub(super) fn dispatch_tool(p: &StorePaths, ac: Access, n: &str, a: &JsonValue) 
     if let Err(e) = mcp_validate::validate_args(n, a) {
         return e;
     }
+    let eff_paths = match p.for_args(a) {
+        Ok(ep) => ep,
+        Err(e) => return e,
+    };
+    let p = &eff_paths;
     let rw = |f: fn(&StorePaths, &JsonValue) -> TRes| -> TRes {
         if ac == Access::ReadOnly {
             return Err(ToolResult::err(
@@ -240,7 +264,24 @@ pub(super) fn dispatch_tool(p: &StorePaths, ac: Access, n: &str, a: &JsonValue) 
             format!("unknown tool: {n}"),
         )),
     };
-    res.unwrap_or_else(|e| e)
+    apply_mcp_compact(res.unwrap_or_else(|e| e), a)
+}
+
+fn apply_mcp_compact(mut res: ToolResult, a: &JsonValue) -> ToolResult {
+    if res.is_error || abool(a, "verbose", false) {
+        return res;
+    }
+    let max_b = aget(a, "max_bytes")
+        .and_then(JsonValue::as_u64)
+        .map(|n| n as usize);
+    let inner = strip_fence(&res.text);
+    if inner.len() <= max_b.unwrap_or(crate::root_compact::DEFAULT_COMPACT_MAX_BYTES) {
+        return res;
+    }
+    if let Ok(parsed) = JsonValue::parse(inner) {
+        res.text = crate::root_compact::shape_mcp_json(parsed, false, max_b).to_json_string();
+    }
+    res
 }
 
 fn do_select(paths: &StorePaths, a: &JsonValue) -> TRes {
@@ -305,10 +346,14 @@ fn do_test_plan(paths: &StorePaths, a: &JsonValue) -> TRes {
 fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {
     let act = astr(a, "action").ok_or_else(|| inv("missing action"))?;
     let rec = abool(a, "record", false);
-    if (act == "add" || rec) && ac == Access::ReadOnly {
+    if ac == Access::ReadOnly
+        && (matches!(act, "add" | "register")
+            || rec
+            || (act == "verify" && aget(a, "pack").is_some()))
+    {
         return Err(ToolResult::err(
             ErrorClass::PolicyDenied,
-            "'praxis_oracle' write denied in read-only mode",
+            "'praxis_oracle' write or untrusted verify denied in read-only mode",
         ));
     }
     let (c, files) = (Ctx::load(paths)?, astrs(a, "files")?);
@@ -355,11 +400,25 @@ fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {
         }
         "run" => {
             let (r, clean) = (c.rp()?, abool(a, "clean_head_check", true));
+            let picked = pick(true, true)?;
+            for p in &picked {
+                if p.state == OracleState::QuarantinedOracle
+                    && crate::oracle_hygiene::is_bespoke_command_oracle(p)
+                {
+                    return Err(ToolResult::err(
+                        ErrorClass::PolicyDenied,
+                        format!(
+                            "[GATE_FAILED] refusing to execute unverified quarantined_oracle command probe '{}'; register/verify it first or use CLI --allow-quarantined",
+                            p.id
+                        ),
+                    ));
+                }
+            }
             let (mut rj, mut rs) = (Vec::new(), Vec::new());
-            for mut p in pick(true, true)? {
+            for mut p in picked {
                 let res = oracle::run_oracle(&p, r, clean);
                 if rec {
-                    oracle::apply_oracle_run_telemetry(&mut p, &res);
+                    oracle::apply_oracle_run_telemetry_checked(&mut p, &res, r);
                     rs.push(WalRecord::upsert_oracle(p));
                 }
                 rj.push(res.to_json());
@@ -376,7 +435,29 @@ fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {
                 ("results", Array(rj)),
             ]))
         }
-        "add" => {
+        "verify" => {
+            let p = if let Some(pv) = aget(a, "pack").filter(|v| v.as_object().is_some()) {
+                let mut cp = pv.clone();
+                if cp.get("id").is_none() {
+                    cp.set_key("id", js("orc_verify_tmp"));
+                }
+                OraclePack::from_json(&cp).map_err(pe)?
+            } else {
+                pick(false, true)?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| inv("provide id or pack"))?
+            };
+            if ac == Access::ReadOnly && crate::oracle_selftest::extract_oracle_cmd(&p).is_some() {
+                return Err(ToolResult::err(
+                    ErrorClass::PolicyDenied,
+                    "'praxis_oracle' verify command execution denied in read-only mode",
+                ));
+            }
+            let v = crate::oracle_selftest::validate_oracle_registration(&p, c.rp()?, false, false);
+            fenced_ok(v.to_json())
+        }
+        "add" | "register" => {
             let pv = aget(a, "pack")
                 .filter(|v| v.as_object().is_some())
                 .ok_or_else(|| inv("missing pack object"))?;
@@ -400,10 +481,24 @@ fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {
                     "[SECRET_REJECTED] secret in oracle summary",
                 ));
             }
+            let is_reg = act == "register";
+            let verdict = crate::oracle_selftest::validate_oracle_registration(
+                &p,
+                c.rp()?,
+                is_reg,
+                is_reg && p.state == OracleState::Active,
+            );
+            if !verdict.passed {
+                return Err(ToolResult::err(
+                    ErrorClass::PolicyDenied,
+                    verdict.to_json().to_json_string(),
+                ));
+            }
             p.stamp = p.compute_stamp();
             let st = c.append(&[WalRecord::upsert_oracle(p.clone())])?;
             ok_j(JsonValue::object(vec![
                 ("oracle", p.to_json()),
+                ("verdict", verdict.to_json()),
                 ("state_hash", js(st.state_hash())),
             ]))
         }

@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::constitution::Constitution;
 use crate::distill::{norm_key, truncate_utf8};
 use crate::path_norm::{glob_match, normalize_posix_rel};
+use crate::privacy_guard::redact_or_mask;
 use crate::schema::{
     CanaryArm, Episode, EpisodeSignals, ErrorCode, Lesson, LessonState, PraxisError, StoreState,
     Tombstone, WalRecord,
@@ -315,15 +316,16 @@ pub(super) fn apply_revert(
     (u.state, u.is_current) = (if tomb { Tombstoned } else { Reverted }, false);
     u.stamp = u.compute_stamp();
     let th = u.tombstone_hash();
-    rep.tr(&u.id, l.state.as_str(), u.state.as_str(), why);
+    let safe_why = redact_or_mask(why);
+    rep.tr(&u.id, l.state.as_str(), u.state.as_str(), &safe_why);
     rep.records.push(WalRecord::upsert_lesson(u.clone()));
     if tomb {
         let tb = Tombstone {
             hash: th.clone(),
             kind: u.kind,
             error_keys: u.match_spec.error_keys.clone(),
-            summary_preview: truncate_utf8(&u.summary, 160),
-            reason: why.into(),
+            summary_preview: truncate_utf8(&redact_or_mask(&u.summary), 160),
+            reason: safe_why,
             created_at_ms: ts,
             source_lesson_id: Some(u.id.clone()),
             by: String::new(),

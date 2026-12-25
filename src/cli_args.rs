@@ -18,6 +18,8 @@ pub enum OracleAction {
     List,
     Run,
     Add,
+    Register,
+    Verify,
     Export,
 }
 
@@ -64,6 +66,7 @@ pub struct Opts {
     pub from_siblings: bool,
     pub terminated_abnormally: bool,
     pub clean_head_check: bool,
+    pub allow_quarantined: bool,
     pub record: bool,
     pub include_canary: bool,
     pub files: Vec<String>,
@@ -108,6 +111,9 @@ pub struct Opts {
     pub heading: Option<String>,
     pub limit: Option<usize>,
     pub offset: Option<usize>,
+    pub project_root: Option<PathBuf>,
+    pub allow_home_root: bool,
+    pub verbose: bool,
 }
 
 type Res<T> = Result<T, PraxisError>;
@@ -154,7 +160,7 @@ fn allowed_flags(cmd: Command) -> &'static str {
         Command::Distill => "--dry-run --submit-file",
         Command::Evaluate => "--dry-run --cohort-size --rationale --cohort-rationale",
         Command::TestPlan => "--base --files --risk-tier",
-        Command::Oracle(_) => "--id --file --clean-head-check --record",
+        Command::Oracle(_) => "--id --file --clean-head-check --allow-quarantined --record",
         Command::Inspect => "--state --id --limit --offset",
         Command::Promote => "--id --target --domain",
         Command::Revert => "--id --reason",
@@ -182,7 +188,10 @@ fn apply_flag(cmd: Command, o: &mut Opts, k: &str, v: Option<String>) -> Res<()>
             "--from-siblings" => o.from_siblings = true,
             "--terminated-abnormally" => o.terminated_abnormally = true,
             "--clean-head-check" => o.clean_head_check = true,
+            "--allow-quarantined" => o.allow_quarantined = true,
             "--record" => o.record = true,
+            "--allow-home-root" => o.allow_home_root = true,
+            "--verbose" => o.verbose = true,
             _ => {}
         }
         return Ok(());
@@ -231,6 +240,7 @@ fn apply_flag(cmd: Command, o: &mut Opts, k: &str, v: Option<String>) -> Res<()>
         "--heading" => o.heading = Some(val),
         "--limit" => o.limit = Some(pnum(k, &val)?),
         "--offset" => o.offset = Some(pnum(k, &val)?),
+        "--project-root" => o.project_root = Some(PathBuf::from(val)),
         _ => return Err(usage(format!("unknown flag '{k}'"))),
     }
     Ok(())
@@ -245,7 +255,10 @@ fn is_bool_flag(k: &str) -> bool {
             | "--from-siblings"
             | "--terminated-abnormally"
             | "--clean-head-check"
+            | "--allow-quarantined"
             | "--record"
+            | "--allow-home-root"
+            | "--verbose"
     )
 }
 
@@ -300,9 +313,15 @@ pub fn parse_args(args: &[String]) -> Res<(OutputMode, Command, Opts)> {
             Some("list") => (i += 1, Command::Oracle(OracleAction::List)).1,
             Some("run") => (i += 1, Command::Oracle(OracleAction::Run)).1,
             Some("add") => (i += 1, Command::Oracle(OracleAction::Add)).1,
+            Some("register") => (i += 1, Command::Oracle(OracleAction::Register)).1,
+            Some("verify") => (i += 1, Command::Oracle(OracleAction::Verify)).1,
             Some("export") => (i += 1, Command::Oracle(OracleAction::Export)).1,
             Some(x) => return Err(usage(format!("invalid oracle action '{x}'"))),
-            None => return Err(usage("oracle requires action: list|run|add|export")),
+            None => {
+                return Err(usage(
+                    "oracle requires action: list|run|add|register|verify|export",
+                ))
+            }
         },
         "tombstone" => match args.get(i).map(String::as_str) {
             Some("--help" | "-h") => return Ok((mode, Command::Help, Opts::default())),
@@ -339,7 +358,9 @@ pub fn parse_args(args: &[String]) -> Res<(OutputMode, Command, Opts)> {
             p if matches!(cmd, Command::Oracle(_)) && !p.starts_with('-') && o.id.is_none() => {
                 o.id = Some(p.into());
             }
-            _ if allow.split_whitespace().any(|f| f == k) => {
+            _ if allow.split_whitespace().any(|f| f == k)
+                || matches!(k, "--project-root" | "--allow-home-root" | "--verbose") =>
+            {
                 let v = if is_bool_flag(k) {
                     iv.map(Into::into)
                 } else {

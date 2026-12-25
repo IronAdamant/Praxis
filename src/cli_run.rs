@@ -9,6 +9,7 @@ use std::thread;
 use praxis::extract_standalone as ext;
 use praxis::git_util;
 use praxis::path_norm::normalize_repo_rel;
+use praxis::privacy_guard::redact_or_mask;
 use praxis::receipts;
 use praxis::schema::{Episode, FailureClass};
 use praxis::velum::json::JsonValue::{self, Array, Bool, Int, Str};
@@ -361,9 +362,11 @@ pub fn cmd_run(ctx: &EnvCtx, o: &Opts, mode: OutputMode) -> Res<(i32, JsonValue)
     }
     receipts::attach(&mut ep, ctx.git_root.as_deref(), Some(&ctx.project_dir));
     let (hit, _) = persist_ep(ctx, &lc.constitution, &mut ep, false)?;
-    let cmd_json = Array(o.cmd.iter().cloned().map(Str).collect());
-    let out_preview = preview_tail_safe(&res.stdout, JSON_PREVIEW_BYTES);
-    let err_preview = preview_tail_safe(&res.stderr, JSON_PREVIEW_BYTES);
+    let cmd_json = Array(o.cmd.iter().map(|s| Str(redact_or_mask(s))).collect());
+    let safe_out = redact_or_mask(&res.stdout);
+    let safe_err = redact_or_mask(&res.stderr);
+    let out_preview = preview_tail_safe(&safe_out, JSON_PREVIEW_BYTES);
+    let err_preview = preview_tail_safe(&safe_err, JSON_PREVIEW_BYTES);
     let j = JsonValue::object(vec![
         ("ok", Bool(res.exit_code == 0)),
         ("command", cmd_json),

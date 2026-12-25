@@ -243,16 +243,22 @@ fn evaluate(repo: &Path, glob: Option<&Path>, proj: &Path) -> ReadyEval {
 }
 
 /// Millisecond Contract C1 read-only readiness probe (`#153`: zero disk writes).
-/// Returns `{ready, state, summary, fix, version}`.
 pub fn check_ready(repo_root: &Path, global_dir: Option<&Path>, project_dir: &Path) -> JsonValue {
+    check_ready_checked(repo_root, global_dir, project_dir, false)
+}
+
+/// Readiness probe with `$HOME`/filesystem-root refusal and 5-state `health`.
+pub fn check_ready_checked(
+    repo_root: &Path,
+    global_dir: Option<&Path>,
+    project_dir: &Path,
+    allow_home_root: bool,
+) -> JsonValue {
+    if let Err(err) = crate::root_compact::validate_project_root(repo_root, allow_home_root) {
+        return crate::root_compact::refused_ready_envelope(repo_root, &err, PKG_VERSION);
+    }
     let ev = evaluate(repo_root, global_dir, project_dir);
-    JsonValue::object(vec![
-        ("ready", Bool(ev.state.is_ready())),
-        ("state", Str(ev.state.as_str().into())),
-        ("summary", Str(ev.summary)),
-        ("fix", jopt(ev.fix)),
-        ("version", Str(PKG_VERSION.into())),
-    ])
+    crate::root_compact::ok_ready_envelope(repo_root, ev.state, ev.summary, ev.fix, PKG_VERSION)
 }
 
 fn store_json(dir: &Path, health: &StoreHealth, st: Option<&StoreState>) -> JsonValue {

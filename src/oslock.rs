@@ -444,6 +444,77 @@ mod sys {
         fn AssignProcessToJobObject(job: *mut c_void, proc: *mut c_void) -> i32;
         fn TerminateJobObject(job: *mut c_void, exit_code: u32) -> i32;
         fn CloseHandle(h: *mut c_void) -> i32;
+        fn GetCurrentProcess() -> *mut c_void;
+        fn GetSystemDirectoryW(buf: *mut u16, size: u32) -> u32;
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn OpenProcessToken(proc: *mut c_void, access: u32, tok: *mut *mut c_void) -> i32;
+    }
+
+    #[link(name = "userenv")]
+    extern "system" {
+        fn GetUserProfileDirectoryW(tok: *mut c_void, buf: *mut u16, size: *mut u32) -> i32;
+    }
+
+    /// Resolve `<System32>` directly from Win32 `GetSystemDirectoryW` (never caller env).
+    pub fn windows_system_dir() -> Option<std::path::PathBuf> {
+        use std::ffi::OsString;
+        use std::os::windows::ffi::OsStringExt;
+        // SAFETY: NULL/0 queries required UTF-16 buffer length including NUL.
+        let need = unsafe { GetSystemDirectoryW(std::ptr::null_mut(), 0) };
+        if need == 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; need as usize];
+        // SAFETY: `buf` has capacity `need` matching `size`.
+        let n = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), need) };
+        (n > 0 && n < need)
+            .then(|| std::path::PathBuf::from(OsString::from_wide(&buf[..n as usize])))
+    }
+
+    /// Resolve OS account profile directory via `GetUserProfileDirectoryW` (never caller env).
+    pub fn windows_user_profile_dir() -> Option<std::path::PathBuf> {
+        use std::ffi::OsString;
+        use std::os::windows::ffi::OsStringExt;
+        const TOKEN_QUERY: u32 = 0x0008;
+        let mut tok: *mut c_void = std::ptr::null_mut();
+        // SAFETY: `GetCurrentProcess` pseudo-handle and stack `tok` pointer are valid.
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok) } == 0
+            || tok.is_null()
+        {
+            return None;
+        }
+        let mut size = 0u32;
+        // SAFETY: NULL query determines required UTF-16 length; handle closed below.
+        unsafe { GetUserProfileDirectoryW(tok, std::ptr::null_mut(), &mut size) };
+        let res = if size > 0 {
+            let mut buf = vec![0u16; size as usize];
+            // SAFETY: `buf` holds `size` UTF-16 units for open token handle `tok`.
+            let ok = unsafe { GetUserProfileDirectoryW(tok, buf.as_mut_ptr(), &mut size) } != 0;
+            let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+            (ok && end > 0).then(|| std::path::PathBuf::from(OsString::from_wide(&buf[..end])))
+        } else {
+            None
+        };
+        // SAFETY: `tok` was returned by `OpenProcessToken` and is closed once here.
+        unsafe { CloseHandle(tok) };
+        res
+    }
+
+    /// Derive `<SystemDrive>\ProgramData` purely from `GetSystemDirectoryW` (never caller env).
+    pub fn windows_program_data(sys_dir: &std::path::Path) -> std::path::PathBuf {
+        let mut root = std::path::PathBuf::new();
+        for c in sys_dir.components() {
+            match c {
+                std::path::Component::Prefix(_) | std::path::Component::RootDir => {
+                    root.push(c.as_os_str())
+                }
+                _ => break,
+            }
+        }
+        root.join("ProgramData")
     }
 
     /// Windows Job Object handle that terminates an entire spawned process tree on demand or drop.
@@ -493,9 +564,11 @@ mod sys {
     }
 }
 
-/// Windows process-tree job handle (no-op on non-Windows, which uses `process_group(0)`).
+/// Windows process-tree job handle and trusted Win32 OS path helpers.
 #[cfg(windows)]
 pub use sys::ChildJob;
+#[cfg(windows)]
+pub(crate) use sys::{windows_program_data, windows_system_dir, windows_user_profile_dir};
 
 #[cfg(not(any(unix, windows)))]
 mod sys {

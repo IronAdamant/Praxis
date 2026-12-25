@@ -15,7 +15,8 @@ use praxis::extract_standalone as ext;
 use praxis::fitness::{evaluate_immediate_reverts, evaluate_lifecycle, EvaluateOptions};
 use praxis::git_util;
 use praxis::oslock::{atomic_rename, fsync_file, FileLock};
-use praxis::path_norm::{check_no_symlink_components, normalize_repo_rel};
+use praxis::path_norm::{check_no_symlink_components, check_safe_cli_path, normalize_repo_rel};
+use praxis::privacy_guard::redact_episode_signatures;
 use praxis::receipts;
 use praxis::schema::*;
 use praxis::store::{self, MergedStoreView, DEFAULT_LOCK_WAIT};
@@ -47,10 +48,9 @@ pub struct EnvCtx {
 }
 
 impl EnvCtx {
-    pub fn from_cwd() -> Res<Self> {
-        let cwd = std::env::current_dir()?;
-        let git_root = git_util::repo_root(&cwd);
-        let root = git_root.clone().unwrap_or_else(|| cwd.clone());
+    pub fn from_opts(project_root: Option<&Path>, allow_home_root: bool) -> Res<Self> {
+        let (cwd, git_root, root) =
+            praxis::root_compact::resolve_cli_roots(project_root, allow_home_root)?;
         let project_dir = store::resolve_project_store_dir(&root);
         let global_dir = store::resolve_global_store_dir();
         Ok(Self {
@@ -102,6 +102,7 @@ fn pio(p: &Path, e: io::Error) -> PraxisError {
     errp(ErrorCode::IoError, e.to_string(), p)
 }
 pub(crate) fn read_text(p: &Path) -> Res<String> {
+    check_safe_cli_path(p)?;
     fs::read_to_string(p).map_err(|e| pio(p, e))
 }
 pub(crate) fn now_ms() -> u64 {
@@ -213,11 +214,10 @@ pub(crate) fn persist_ep(
     ep: &mut Episode,
     shadow: bool,
 ) -> Res<(bool, JsonValue)> {
+    redact_episode_signatures(ep);
     let (_, (seq, hit, rj)) = store::transact(&ctx.project_dir, ctx.git_root.as_deref(), |cur| {
         let mut ep_l = ep.clone();
-        if ep_l.seq == 0 {
-            ep_l.seq = cur.next_seq;
-        }
+        ep_l.seq = cur.alloc_next_seq()?;
         let seq = ep_l.seq;
         let mut after = cur.clone();
         let app = WalRecord::append_episode(ep_l.clone());
@@ -269,13 +269,7 @@ pub fn cmd_init(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     .map_or(Null, Str);
     let sc = Str(["project", "global"][usize::from(o.global)].into());
     let (sd, sv) = (Str(dir.display().to_string()), Bool(lc.signature_verified));
-    let j = jobj! {
-        "ok": Bool(true),
-        "scope": sc,
-        "store_dir": sd,
-        "constitution_stamp": st,
-        "signature_verified": sv
-    };
+    let j = jobj! { "ok": Bool(true), "scope": sc, "store_dir": sd, "constitution_stamp": st, "signature_verified": sv };
     Ok((0, j))
 }
 
@@ -360,25 +354,18 @@ pub fn cmd_ingest(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
         }
     }
     receipts::attach(&mut ep, ctx.git_root.as_deref(), Some(&ctx.project_dir));
+    if o.from_siblings {
+        receipts::apply_evidence_signals(&mut ep);
+    }
     if let Some(why) = episode_gate::nothing_in_it(&ep) {
-        let j = jobj! {
-            "ok": Bool(true),
-            "kept": Bool(false),
-            "why_not_kept": Str(why),
-            "episode_id": Str(ep.id)
-        };
-        return Ok((0, j));
+        return Ok((
+            0,
+            jobj! { "ok": Bool(true), "kept": Bool(false), "why_not_kept": Str(why), "episode_id": Str(ep.id) },
+        ));
     }
     let (hit, rj) = persist_ep(ctx, &lc.constitution, &mut ep, o.shadow)?;
     let (code, ej) = (i32::from(hit && !o.shadow), ep.to_json());
-    let j = jobj! {
-        "ok": Bool(code == 0),
-        "kept": Bool(true),
-        "episode": ej,
-        "shadow": Bool(o.shadow),
-        "reverts_triggered": Bool(hit),
-        "revert_report": rj
-    };
+    let j = jobj! { "ok": Bool(code == 0), "kept": Bool(true), "episode": ej, "shadow": Bool(o.shadow), "reverts_triggered": Bool(hit), "revert_report": rj };
     Ok((code, j))
 }
 
@@ -471,6 +458,9 @@ pub fn cmd_constitution_edit(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
         .or_else(|| o.allowed_signers.clone())
         .or_else(|| g_s.filter(|p| fs::symlink_metadata(p).is_ok()))
         .ok_or_else(|| err(ErrorCode::ConstitutionTampered, "no allowed_signers"))?;
+    for p in [file, sig, signers.as_path()] {
+        check_safe_cli_path(p)?;
+    }
     con::verify_constitution_sig(file, sig, &signers)?;
     let raw = String::from_utf8(fs::read(file).map_err(|e| pio(file, e))?)
         .map_err(|e| errp(ErrorCode::ConstitutionTampered, format!("UTF-8: {e}"), file))?;
@@ -509,12 +499,6 @@ pub fn cmd_constitution_edit(ctx: &EnvCtx, o: &Opts) -> Res<(i32, JsonValue)> {
     con::load_effective_readonly(gd, (!o.global).then_some(tgt.as_path()))?;
     let sc = Str(["project", "global"][usize::from(o.global)].into());
     let sd = Str(tgt.display().to_string());
-    let j = jobj! {
-        "ok": Bool(true),
-        "scope": sc,
-        "store_dir": sd,
-        "stamp": Str(stamp),
-        "signature_verified": Bool(true)
-    };
+    let j = jobj! { "ok": Bool(true), "scope": sc, "store_dir": sd, "stamp": Str(stamp), "signature_verified": Bool(true) };
     Ok((0, j))
 }

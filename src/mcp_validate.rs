@@ -117,6 +117,15 @@ pub(super) fn validate_args(tool: &str, args: &JsonValue) -> Result<(), ToolResu
     }
     let valid_names: Vec<&str> = spec.iter().map(|(k, _, _)| *k).collect();
     for (k, v) in entries {
+        if let Some(uni_ty) = match k.as_str() {
+            "project_root" => Some("s"),
+            "allow_home_root" | "verbose" => Some("b"),
+            "max_bytes" => Some("i"),
+            _ => None,
+        } {
+            check_type(tool, k, uni_ty, v)?;
+            continue;
+        }
         let Some(&(_, ty, _)) = spec.iter().find(|(sk, _, _)| sk == &k.as_str()) else {
             return Err(bad(format!(
                 "unknown parameter '{k}' for {tool}; expected one of: {}",

@@ -66,7 +66,9 @@ fn run_cli(args: &[String], ctx_ov: Option<&EnvCtx>) -> (i32, String, String) {
         }
         _ => match ctx_ov {
             Some(c) => dispatch(c, cmd, &o, mode),
-            None => EnvCtx::from_cwd().and_then(|c| dispatch(&c, cmd, &o, mode)),
+            None if cmd == Command::Ready => Ok(ready_unchecked(&o)),
+            None => EnvCtx::from_opts(o.project_root.as_deref(), o.allow_home_root)
+                .and_then(|c| dispatch(&c, cmd, &o, mode)),
         },
     };
     match res {
@@ -76,6 +78,25 @@ fn run_cli(args: &[String], ctx_ov: Option<&EnvCtx>) -> (i32, String, String) {
         Ok((c, v)) => (c, format!("{}\n", fmt_human(cmd, &v)), "".into()),
         Err(e) => fmt_err(mode, e),
     }
+}
+
+fn ready_unchecked(o: &Opts) -> (i32, JsonValue) {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+    let base = o.project_root.as_deref().map_or_else(
+        || cwd.clone(),
+        |p| {
+            if p.is_absolute() {
+                p.to_path_buf()
+            } else {
+                cwd.join(p)
+            }
+        },
+    );
+    let root = git_util::repo_root(&base).unwrap_or(base);
+    let proj = store::resolve_project_store_dir(&root);
+    let glob = store::resolve_global_store_dir();
+    let v = doctor::check_ready_checked(&root, glob.as_deref(), &proj, o.allow_home_root);
+    (i32::from(v.get("ready") != Some(&Bool(true))), v)
 }
 
 fn r6(x: f64) -> f64 {
@@ -157,7 +178,12 @@ fn dispatch(ctx: &EnvCtx, cmd: Command, o: &Opts, mode: OutputMode) -> Res<(i32,
         Command::Run => cli_run::cmd_run(ctx, o, mode),
         Command::ConstitutionEdit => cli_ops::cmd_constitution_edit(ctx, o),
         Command::Ready => {
-            let v = doctor::check_ready(&ctx.root, ctx.global_dir.as_deref(), &ctx.project_dir);
+            let v = doctor::check_ready_checked(
+                &ctx.root,
+                ctx.global_dir.as_deref(),
+                &ctx.project_dir,
+                o.allow_home_root,
+            );
             Ok((i32::from(v.get("ready") != Some(&Bool(true))), v))
         }
         Command::Doctor => {
@@ -248,6 +274,18 @@ fn cmd_oracle(ctx: &EnvCtx, act: OracleAction, o: &Opts) -> Res<(i32, JsonValue)
         OracleAction::Export => Ok((0, orc::export_oracle_template(find()?))),
         OracleAction::Run => {
             let p = find()?;
+            if p.state == OracleState::QuarantinedOracle
+                && praxis::oracle_hygiene::is_bespoke_command_oracle(p)
+                && !o.allow_quarantined
+            {
+                return Err(err(
+                    ErrorCode::GateFailed,
+                    format!(
+                        "refusing to execute unverified quarantined_oracle command probe '{}'; pass --allow-quarantined to override or register/verify it first",
+                        p.id
+                    ),
+                ));
+            }
             let res = orc::run_oracle(p, &ctx.root, o.clean_head_check);
             let mut obj = res.to_json();
             obj.set_key("recorded", Bool(o.record));
@@ -255,7 +293,7 @@ fn cmd_oracle(ctx: &EnvCtx, act: OracleAction, o: &Opts) -> Res<(i32, JsonValue)
                 let id = p.id.clone();
                 let (_, st) = store::transact(&ctx.project_dir, ctx.git_root.as_deref(), |cur| {
                     let mut up = cur.oracles.get(&id).cloned().unwrap_or_else(|| p.clone());
-                    orc::apply_oracle_run_telemetry(&mut up, &res);
+                    orc::apply_oracle_run_telemetry_checked(&mut up, &res, &ctx.root);
                     let s = up.state;
                     Ok((vec![WalRecord::upsert_oracle(up)], s))
                 })?;
@@ -264,7 +302,16 @@ fn cmd_oracle(ctx: &EnvCtx, act: OracleAction, o: &Opts) -> Res<(i32, JsonValue)
             let bad = !res.passed || res.caught_defect || res.quarantined;
             Ok((i32::from(bad), obj))
         }
-        OracleAction::Add => {
+        OracleAction::Verify => {
+            let p = match o.file.as_deref() {
+                Some(f) => OraclePack::from_json(&JsonValue::parse(&read_text(f)?)?)?,
+                None => find()?.clone(),
+            };
+            let v =
+                praxis::oracle_selftest::validate_oracle_registration(&p, &ctx.root, false, false);
+            Ok((i32::from(!v.passed), v.to_json()))
+        }
+        OracleAction::Add | OracleAction::Register => {
             let f = o.file.as_deref().ok_or_else(|| u("need --file"))?;
             let mut p = OraclePack::from_json(&JsonValue::parse(&read_text(f)?)?)?;
             if p.id.trim().is_empty() || p.summary.trim().is_empty() {
@@ -276,13 +323,26 @@ fn cmd_oracle(ctx: &EnvCtx, act: OracleAction, o: &Opts) -> Res<(i32, JsonValue)
             if r.rejected || !r.findings.is_empty() {
                 return Err(err(ErrorCode::SecretRejected, "secret rejected in oracle"));
             }
+            let is_reg = act == OracleAction::Register;
+            let verdict = praxis::oracle_selftest::validate_oracle_registration(
+                &p,
+                &ctx.root,
+                is_reg,
+                is_reg && p.state == OracleState::Active,
+            );
+            if !verdict.passed {
+                return Ok((1, jobj! { "ok": Bool(false), "verdict": verdict.to_json() }));
+            }
             p.version = p.version.max(1);
             if p.scope.trim().is_empty() {
                 p.scope = format!("repo:{}", git_util::project_id(&ctx.root));
             }
             p.stamp = p.compute_stamp();
             ctx.append(&[WalRecord::upsert_oracle(p.clone())])?;
-            Ok((0, jobj! { "ok": Bool(true), "oracle": p.to_json() }))
+            Ok((
+                0,
+                jobj! { "ok": Bool(true), "oracle": p.to_json(), "verdict": verdict.to_json() },
+            ))
         }
     }
 }
@@ -389,14 +449,22 @@ fn cmd_tombstone(ctx: &EnvCtx, act: TombstoneAction, o: &Opts) -> Res<(i32, Json
         let j = jobj! { "matched": Bool(hit.is_some()), "hash": Str(h), "tombstone": hit.map_or(Null, Tombstone::to_json) };
         return Ok((i32::from(hit.is_some()), j));
     }
-    let red = redact(&o.summary, PrivacyMode::Redact);
-    let prev = red.map_or_else(|_| "[REDACTED]".into(), |r| r.text);
+    let prev = praxis::privacy_guard::redact_or_mask(&o.summary);
     let rt = o.reason.trim();
-    let rsn = [rt, "manual tombstone"][usize::from(rt.is_empty())];
+    let rsn = if rt.is_empty() {
+        "manual tombstone".to_string()
+    } else {
+        praxis::privacy_guard::redact_or_mask(rt)
+    };
+    let safe_keys: Vec<String> = o
+        .error_keys
+        .iter()
+        .map(|k| praxis::privacy_guard::redact_error_key(k))
+        .collect();
     let mut tb = Tombstone::default();
-    (tb.hash, tb.kind, tb.error_keys) = (h, o.kind, o.error_keys.clone());
+    (tb.hash, tb.kind, tb.error_keys) = (h, o.kind, safe_keys);
     tb.summary_preview = trunc(prev.trim(), 160);
-    (tb.reason, tb.created_at_ms) = (rsn.into(), now_ms());
+    (tb.reason, tb.created_at_ms) = (rsn, now_ms());
     ctx.append(&[WalRecord::AddTombstone(tb.clone())])?;
     Ok((0, jobj! { "ok": Bool(true), "tombstone": tb.to_json() }))
 }

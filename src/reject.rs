@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use crate::privacy_guard::{redact_error_key, redact_or_mask};
 use crate::schema::{
     ErrorCode, Lesson, LessonState, PraxisError, StoreState, Tombstone, WalRecord,
 };
 use crate::velum::json::JsonValue::{self, Bool, Str};
-use crate::velum::privacy::{redact, PrivacyMode};
 
 /// Outcome of rejecting a lesson.
 #[derive(Debug, Clone, PartialEq)]
@@ -76,14 +76,16 @@ pub fn reject_lesson(
             ),
         ));
     }
+    let safe_reason = redact_or_mask(reason);
+    let safe_by = redact_or_mask(by);
     let th = l.tombstone_hash();
     if l.state == LessonState::Tombstoned && st.tombstones.contains_key(&th) {
         return Ok(RejectResult {
             lesson_id: l.id.clone(),
             tombstone_hash: th,
             already_rejected: true,
-            reason: reason.into(),
-            by: by.into(),
+            reason: safe_reason,
+            by: safe_by,
             records: Vec::new(),
         });
     }
@@ -93,25 +95,30 @@ pub fn reject_lesson(
     u.provenance.updated_at_ms = now_ms;
     u.stamp = u.compute_stamp();
 
-    let prev =
-        redact(&u.summary, PrivacyMode::Redact).map_or_else(|_| "[REDACTED]".into(), |r| r.text);
+    let prev = redact_or_mask(&u.summary);
+    let safe_keys: Vec<String> = u
+        .match_spec
+        .error_keys
+        .iter()
+        .map(|k| redact_error_key(k))
+        .collect();
     let tb = Tombstone {
         hash: th.clone(),
         kind: u.kind,
-        error_keys: u.match_spec.error_keys.clone(),
+        error_keys: safe_keys,
         summary_preview: trunc_utf8(prev.trim(), 160),
-        reason: reason.into(),
+        reason: safe_reason.clone(),
         created_at_ms: now_ms,
         source_lesson_id: Some(u.id.clone()),
-        by: by.into(),
+        by: safe_by.clone(),
         extra: BTreeMap::new(),
     };
     Ok(RejectResult {
         lesson_id: u.id.clone(),
         tombstone_hash: th,
         already_rejected: false,
-        reason: reason.into(),
-        by: by.into(),
+        reason: safe_reason,
+        by: safe_by,
         records: vec![WalRecord::upsert_lesson(u), WalRecord::AddTombstone(tb)],
     })
 }

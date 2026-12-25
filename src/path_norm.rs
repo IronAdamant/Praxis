@@ -9,10 +9,11 @@ use crate::schema::{ErrorCode, PraxisError};
 /// Maximum UTF-16 length before Windows `MAX_PATH` (260 incl. NUL) is exceeded.
 pub const WINDOWS_MAX_PATH_SAFE: usize = 259;
 
-const WINDOWS_RESERVED: &[&str] = &[
-    "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
-];
+const WINDOWS_RESERVED: &str = concat!(
+    "con prn aux nul conin$ conout$ clock$ ",
+    "com1 com2 com3 com4 com5 com6 com7 com8 com9 ",
+    "lpt1 lpt2 lpt3 lpt4 lpt5 lpt6 lpt7 lpt8 lpt9"
+);
 
 fn conf_err(path: impl Into<String>, msg: impl Into<String>) -> PraxisError {
     PraxisError::with_path(ErrorCode::PathConfinement, msg, path)
@@ -46,8 +47,70 @@ fn is_drive_root(seg: &str) -> bool {
 }
 
 fn is_reserved_device(stem: &str) -> bool {
-    let t = stem.trim_end_matches(' ');
-    WINDOWS_RESERVED.iter().any(|d| t.eq_ignore_ascii_case(d))
+    let t = stem.trim_end_matches([' ', '.']);
+    WINDOWS_RESERVED
+        .split(' ')
+        .any(|d| t.eq_ignore_ascii_case(d))
+}
+
+/// Reject control chars, Win32 device namespace (`\\.\...`, non-drive/non-UNC `\\?\...`, or all
+/// `\\?\...` when `reject_all_verbatim`), NTFS ADS (`:` after optional drive prefix), and reserved
+/// Windows DOS device names (`CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `CLOCK$`, `COM1..9`,
+/// `LPT1..9`) before any filesystem open or metadata call.
+pub fn check_safe_path(path: &Path, reject_all_verbatim: bool) -> Result<(), PraxisError> {
+    let raw = path.to_string_lossy();
+    if raw.bytes().any(|b| b < 0x20) {
+        return Err(conf_err(raw, "path contains control characters or NUL"));
+    }
+    let slash = raw.replace('\\', "/");
+    let b = slash.as_bytes();
+    let pfx = |p: &[u8; 3]| b.len() >= 3 && &b[..3] == p && (b.len() == 3 || b[3] == b'/');
+    if pfx(b"//.") {
+        return Err(conf_err(raw, "Windows device namespace path rejected"));
+    }
+    if pfx(b"//?") {
+        let ok_unc = b.len() >= 8 && b[4..7].eq_ignore_ascii_case(b"unc") && b[7] == b'/';
+        let ok_drv = b.len() >= 6
+            && b[4].is_ascii_alphabetic()
+            && b[5] == b':'
+            && (b.len() == 6 || b[6] == b'/');
+        if reject_all_verbatim || (!ok_unc && !ok_drv) {
+            return Err(conf_err(raw, "Windows verbatim/device path rejected"));
+        }
+    }
+    let st = strip_windows_device_prefix(&raw);
+    let (unc, abs) = (
+        st.starts_with("//"),
+        !st.starts_with("//") && st.starts_with('/'),
+    );
+    for (idx, seg) in st.split('/').enumerate().filter(|(_, s)| !s.is_empty()) {
+        if idx == 0 && !abs && !unc && is_drive_root(seg) {
+            continue;
+        }
+        if seg.contains(':') {
+            return Err(conf_err(
+                raw,
+                format!("NTFS ADS smuggling rejected: '{seg}'"),
+            ));
+        }
+        let stem = seg
+            .trim_end_matches([' ', '.'])
+            .split('.')
+            .next()
+            .unwrap_or("");
+        if is_reserved_device(stem) {
+            return Err(conf_err(
+                raw,
+                format!("reserved Windows device name: '{seg}'"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Strict CLI file-path guard rejecting reserved DOS devices, `\\.\...`, `\\?\...`, and NTFS ADS.
+pub fn check_safe_cli_path(path: &Path) -> Result<(), PraxisError> {
+    check_safe_path(path, true)
 }
 
 fn normalize_inner(path: &str, ntfs: bool) -> String {
@@ -317,6 +380,7 @@ fn walk_confined(
     target: &Path,
     forbid_all_symlinks: bool,
 ) -> Result<PathBuf, PraxisError> {
+    check_safe_path(target, false)?;
     let canon_root = fs::canonicalize(root).map_err(|e| {
         conf_err(
             root.display().to_string(),

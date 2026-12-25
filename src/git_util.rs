@@ -30,21 +30,26 @@ fn io_err(path: &Path, msg: impl Into<String>) -> PraxisError {
     PraxisError::with_path(ErrorCode::IoError, msg, path.display().to_string())
 }
 
-/// Construct a strictly `#144`-compliant read-only `git` command with
-/// `--no-optional-locks` and `GIT_OPTIONAL_LOCKS=0`.
+/// Construct a strictly `#144`-compliant read-only `git` command using the
+/// trusted OS `git` binary with `--no-optional-locks`, `-c core.fsmonitor=false`,
+/// all caller `GIT_*` variables scrubbed case-insensitively, and system/global
+/// git configs disabled.
 pub fn git_readonly_command(cwd: &Path, args: &[&str]) -> Command {
     let dir = if cwd.is_file() {
         cwd.parent().unwrap_or(cwd)
     } else {
         cwd
     };
-    let mut cmd = Command::new("git");
+    let git_bin = crate::proc_tree::trusted_git_bin(dir);
+    let mut cmd = Command::new(&git_bin);
+    crate::proc_tree::scrub_git_env(&mut cmd);
     cmd.arg("--no-optional-locks")
-        .args(args)
-        .current_dir(dir)
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null());
+        .args(["-c", "core.fsmonitor=false"]);
+    #[cfg(windows)]
+    if let Some(val) = crate::proc_tree::resolve_windows_autocrlf(&git_bin, dir) {
+        cmd.args(["-c", &format!("core.autocrlf={val}")]);
+    }
+    cmd.args(args).current_dir(dir).stdin(Stdio::null());
     cmd
 }
 

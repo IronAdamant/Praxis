@@ -28,10 +28,16 @@ pub mod hooks;
 pub mod mcp;
 #[forbid(unsafe_code)]
 pub mod oracle;
+#[forbid(unsafe_code)]
+pub mod oracle_hygiene;
+#[forbid(unsafe_code)]
+pub mod oracle_selftest;
 #[allow(unsafe_code)]
 pub mod oslock;
 #[forbid(unsafe_code)]
 pub mod path_norm;
+#[forbid(unsafe_code)]
+pub mod privacy_guard;
 #[forbid(unsafe_code)]
 pub mod proc_tree;
 #[forbid(unsafe_code)]
@@ -42,6 +48,8 @@ pub mod receipts;
 pub mod reject;
 #[forbid(unsafe_code)]
 pub mod replay;
+#[forbid(unsafe_code)]
+pub mod root_compact;
 #[forbid(unsafe_code)]
 pub mod schema;
 #[forbid(unsafe_code)]

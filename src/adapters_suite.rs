@@ -13,7 +13,7 @@ use ToolStatus::{Fail, NotInstalled, NotRun, Pass, UnsupportedEnv};
 #[path = "adapters_suite_types.rs"]
 #[forbid(unsafe_code)]
 mod types;
-use types::{read_real_other, SUITE_SPECS};
+use types::{discover_probatio_run, read_probatio_diff_meta, read_real_other, SUITE_SPECS};
 pub use types::{
     ChiselReceipt, FailureCapsuleData, ProbatioReceipt, SuiteSignalPatch, SuiteSnapshot,
 };
@@ -124,64 +124,105 @@ fn caps(doc: &JsonValue, keys: &str, snap: &mut SuiteSnapshot) {
 }
 
 fn read_probatio(dir: &Path, head: Option<&str>, snap: &mut SuiteSnapshot) -> AdRes {
-    let (sub, mut rdir) = (dir.join("run"), dir);
-    if !dir.join("results").is_dir() && sub.is_dir() {
-        rdir = &sub;
-    }
-    canon_under(dir, rdir)?;
-    let (mut tree, mut planned, mut run_ok, mut ev) = (None, None, true, None);
-    if let Some((rp, d)) = first_json(rdir, "run.json")? {
+    let (outer, rdir) = match discover_probatio_run(dir, head, read_json) {
+        Some(found) => (found.outer, found.run_dir),
+        None => {
+            let sub = dir.join("run");
+            let r = if !dir.join("results").is_dir() && sub.is_dir() {
+                sub
+            } else {
+                dir.to_path_buf()
+            };
+            (dir.to_path_buf(), r)
+        }
+    };
+    canon_under(dir, &outer)?;
+    canon_under(dir, &rdir)?;
+    let meta = read_probatio_diff_meta(dir, &outer, &rdir, read_json)?;
+    let (mut tree, mut planned, mut run_ok, mut ev) = (
+        meta.git_tree.clone(),
+        meta.planned,
+        meta.receipt_complete != Some(false) && meta.baseline_passed != Some(false),
+        meta.ev_path.clone(),
+    );
+    if let Some((rp, d)) = first_json(&rdir, "run.json")? {
         let s = js(&d, "git_tree").unwrap_or("").trim();
         let hex = matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit());
-        tree = hex.then(|| s.to_ascii_lowercase());
-        planned = jcnt(&d, "total planned total_mutants");
-        (run_ok, ev) = (jb(&d, "complete") != Some(false), Some(rp));
+        if tree.is_none() {
+            tree = hex.then(|| s.to_ascii_lowercase());
+        }
+        planned = planned.or_else(|| jcnt(&d, "total planned total_mutants"));
+        run_ok = run_ok && jb(&d, "complete") != Some(false);
+        ev = ev.or(Some(rp));
     }
     let rsd = rdir.join("results");
-    let rd = fs::read_dir(&rsd).map_err(|_| (NotRun, format!("{}: no results", rdir.display())))?;
-    let is_j = |e: fs::DirEntry| (e.path().extension() == Some("json".as_ref())).then(|| e.path());
-    let mut files: Vec<_> = rd.flatten().filter_map(is_j).collect();
-    files.sort();
-    let (mut k, mut sv, mut blk, mut locs, mut cov) = (0u32, 0u32, false, Vec::new(), Vec::new());
-    for f in &files {
-        let d = read_json(dir, f)?;
-        let fp = str_of(&d, "file path");
-        let loc_f = str_of(&d, "location");
-        let raw_f = if !fp.is_empty() {
-            fp.as_str()
-        } else {
-            loc_f.split(':').next().unwrap_or("")
-        };
-        let norm_f = normalize_posix_rel(raw_f);
-        if !norm_f.is_empty() {
-            cov.push(norm_f);
-        }
-        let raw = js(&d, "outcome").ok_or_else(|| (Fail, format!("{}: outcome", f.display())))?;
-        match (raw, js(&d, "cause")) {
-            ("killed", Some("build")) | ("timeout" | "unviable", _) => {}
-            ("killed", _) => k += 1,
-            ("survived", _) => {
-                sv += 1;
-                let mut l = loc_f;
-                if l.is_empty() && !fp.is_empty() {
-                    l = ju(&d, "line").map_or(fp.clone(), |n| format!("{fp}:{n}"));
-                } else if l.is_empty() {
-                    l = f.file_stem().unwrap_or_default().to_string_lossy().into();
-                }
-                locs.push(l);
+    let has_results_dir = fs::read_dir(&rsd).is_ok();
+    let (mut k, mut sv, mut blk, mut locs, mut cov) = (
+        0u32,
+        0u32,
+        false,
+        meta.survivor_locs.clone(),
+        meta.covered_files.clone(),
+    );
+    let seen = if has_results_dir {
+        let rd =
+            fs::read_dir(&rsd).map_err(|_| (NotRun, format!("{}: no results", rdir.display())))?;
+        let is_j =
+            |e: fs::DirEntry| (e.path().extension() == Some("json".as_ref())).then(|| e.path());
+        let mut files: Vec<_> = rd.flatten().filter_map(is_j).collect();
+        files.sort();
+        for f in &files {
+            let d = read_json(dir, f)?;
+            let fp = str_of(&d, "file path");
+            let loc_f = str_of(&d, "location");
+            let raw_f = if !fp.is_empty() {
+                fp.as_str()
+            } else {
+                loc_f.split(':').next().unwrap_or("")
+            };
+            let norm_f = normalize_posix_rel(raw_f);
+            if !norm_f.is_empty() {
+                cov.push(norm_f);
             }
-            ("flaky" | "error" | "no coverage", _) => blk = true,
-            _ => return Err((Fail, format!("{}: {raw}", f.display()))),
+            let raw =
+                js(&d, "outcome").ok_or_else(|| (Fail, format!("{}: outcome", f.display())))?;
+            match (raw, js(&d, "cause")) {
+                ("killed", Some("build")) | ("timeout" | "unviable", _) => {}
+                ("killed", _) => k += 1,
+                ("survived", _) => {
+                    sv += 1;
+                    let mut l = loc_f;
+                    if l.is_empty() && !fp.is_empty() {
+                        l = ju(&d, "line").map_or(fp.clone(), |n| format!("{fp}:{n}"));
+                    } else if l.is_empty() {
+                        l = f.file_stem().unwrap_or_default().to_string_lossy().into();
+                    }
+                    locs.push(l);
+                }
+                ("flaky" | "error" | "no coverage", _) => blk = true,
+                _ => return Err((Fail, format!("{}: {raw}", f.display()))),
+            }
         }
-    }
+        files.len() as u32
+    } else if meta.receipt_killed.is_some()
+        || meta.receipt_survived.is_some()
+        || !meta.survivor_locs.is_empty()
+    {
+        k = meta.receipt_killed.unwrap_or(0);
+        sv = meta.receipt_survived.unwrap_or(locs.len() as u32);
+        k.saturating_add(sv)
+    } else {
+        return Err((NotRun, format!("{}: no results", rdir.display())));
+    };
     locs.sort();
     locs.dedup();
     cov.sort();
     cov.dedup();
-    let seen = files.len() as u32;
     let total = seen.max(planned.unwrap_or(0));
     let dg = |p: &Path| p.join("plan.json").is_file() && p.join("generate").is_dir();
-    let diff = rdir.parent().is_some_and(dg) && planned.is_none();
+    let diff_ok =
+        meta.receipt_complete == Some(true) || planned.is_some_and(|p| p > 0 && seen >= p);
+    let diff = (dg(&outer) || rdir.parent().is_some_and(dg)) && !diff_ok;
     let ok = seen > 0 && !blk && run_ok && !diff && planned.is_none_or(|p| seen >= p);
     let fresh = head.is_none_or(|h| tree.as_deref().is_some_and(|t| h.eq_ignore_ascii_case(t)));
     if fresh && total > 0 {
@@ -300,7 +341,12 @@ fn read_chisel(dir: &Path, snap: &mut SuiteSnapshot) -> AdRes {
     Ok((Pass, path.display().to_string()))
 }
 
-fn read_trammel(raw: &Path, snap: &mut SuiteSnapshot) -> AdRes {
+fn read_trammel(
+    raw: &Path,
+    repo_root: &Path,
+    head: Option<&str>,
+    snap: &mut SuiteSnapshot,
+) -> AdRes {
     let par = raw.parent().unwrap_or(raw);
     let sib = par.join(".trammel");
     let use_sib = raw.extension() == Some("db".as_ref()) && sib.is_dir();
@@ -334,13 +380,8 @@ fn read_trammel(raw: &Path, snap: &mut SuiteSnapshot) -> AdRes {
     } else {
         return Err((NotRun, format!("{} (no store)", dir.display())));
     };
-    let vfo = doc.get("verify_fix");
-    let vf = vfo.and_then(|v| jb(v, "passed").or(jb(v, "verified")));
-    let steps = ja(&doc, "steps").unwrap_or(&[]);
-    let sp = |s: &JsonValue| jb(s.get("verification")?, "passed");
-    let vs: Vec<_> = steps.iter().filter_map(sp).collect();
-    let st = (!vs.is_empty()).then(|| vs.iter().all(|&b| b));
-    snap.signals_patch.causal_fix_verified = jb(&doc, "causal_fix_verified").or(vf).or(st);
+    snap.signals_patch.causal_fix_verified =
+        crate::receipts::trammel_causal_fix_verified(&doc, repo_root, head);
     caps(&doc, "failure_capsules failures", snap);
     Ok((Pass, ev.display().to_string()))
 }
@@ -403,7 +444,7 @@ pub fn collect_suite_snapshot_with_env<F: Fn(&str) -> Option<PathBuf>>(
         let e = l && fs::symlink_metadata(&dir).is_ok() && canon_under(repo_root, &dir).is_err();
         let res = match tool {
             _ if e => Err((Fail, format!("{}: symlink escape", dir.display()))),
-            "trammel" => read_trammel(&dir, &mut s),
+            "trammel" => read_trammel(&dir, repo_root, head_tree, &mut s),
             _ if !dir.is_dir() => Ok(missing_status(tool)),
             "probatio" => read_probatio(&dir, head_tree, &mut s),
             "chisel" => read_chisel(&dir, &mut s),

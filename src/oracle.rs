@@ -8,11 +8,15 @@ use std::time::{Duration, Instant};
 
 use crate::extract_standalone::{detect_languages, scan_diff_suppressions};
 use crate::git_util;
+use crate::oracle_selftest::{
+    extract_oracle_cmd_from_spec, extract_spec_commands, validate_oracle_cmd_consistency,
+};
 use crate::path_norm::{
     check_no_symlink_components, confine_to_root, glob_match, is_symlink_or_reparse,
     is_symlink_path, normalize_posix_rel, strip_windows_device_prefix, validate_windows_path,
     WINDOWS_MAX_PATH_SAFE,
 };
+use crate::privacy_guard::redact_or_mask;
 use crate::proc_tree::run_cmd_bounded;
 use crate::schema::{ErrorCode, OracleKind, OraclePack, OracleState, PraxisError, RiskTier};
 use crate::velum::json::JsonValue;
@@ -21,7 +25,7 @@ use crate::velum::toml::{self, TomlValue};
 #[path = "oracle_builtins.rs"]
 #[forbid(unsafe_code)]
 mod builtins;
-pub use builtins::builtin_oracle_packs;
+pub use builtins::{builtin_oracle_packs, export_oracle_template};
 
 /// Structured outcome of executing a single [`OraclePack`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -34,22 +38,17 @@ pub struct OracleRunResult {
     pub runtime_ms: u64,
     pub details: String,
     pub findings: Vec<String>,
+    pub git_tree: Option<String>,
+    pub exit_code: i32,
+    pub expected_target_count: u64,
+    pub executed_target_count: u64,
+    pub skipped_target_count: u64,
+    pub stderr_clean: bool,
 }
 
 impl OracleRunResult {
     pub fn to_json(&self) -> JsonValue {
-        let fs = self.findings.iter().cloned().map(JsonValue::Str).collect();
-        let ms = JsonValue::Int(i64::try_from(self.runtime_ms).unwrap_or(i64::MAX));
-        JsonValue::object(vec![
-            ("oracle_id", JsonValue::Str(self.oracle_id.clone())),
-            ("passed", JsonValue::Bool(self.passed)),
-            ("caught_defect", JsonValue::Bool(self.caught_defect)),
-            ("fixture_defect", JsonValue::Bool(self.fixture_defect)),
-            ("quarantined", JsonValue::Bool(self.quarantined)),
-            ("runtime_ms", ms),
-            ("details", JsonValue::Str(self.details.clone())),
-            ("findings", JsonValue::Array(fs)),
-        ])
+        builtins::oracle_result_to_json(self)
     }
 }
 
@@ -148,36 +147,62 @@ fn snap_tree(root: &Path, skip_git: bool) -> Result<BTreeSet<String>, PraxisErro
     Ok(out)
 }
 
-fn run_ro_diff(sp: &JsonValue, root: &Path) -> Result<(Vec<String>, String), String> {
+fn run_ro_diff(
+    sp: &JsonValue,
+    root: &Path,
+) -> Result<(Vec<String>, String, u64, u64, i32), String> {
     let ms = sp.get("timeout_ms").and_then(JsonValue::as_u64);
     let to = Duration::from_millis(ms.unwrap_or(15_000));
-    let (pfx, mut cmds) = (js(sp, "binary"), Vec::new());
-    for v in ja(sp, "commands") {
-        let mut t: Vec<String> = Vec::new();
-        if let Some(s) = v.as_str() {
-            t.extend(pfx.into_iter().chain(s.split_whitespace()).map(Into::into));
-        } else if let Some(a) = v.as_array() {
-            t.extend(a.iter().filter_map(JsonValue::as_str).map(Into::into));
-        }
-        if !t.is_empty() {
-            cmds.push(t);
-        }
+    let consistency = validate_oracle_cmd_consistency(sp);
+    if !consistency.is_empty() {
+        return Ok((
+            consistency,
+            "rejected divergent oracle_cmd/commands".into(),
+            1,
+            0,
+            1,
+        ));
     }
+    let cmds = match extract_oracle_cmd_from_spec(sp) {
+        Some(ocmd) => vec![ocmd],
+        None => extract_spec_commands(sp),
+    };
     if cmds.is_empty() {
         return Ok((
             vec!["check has no commands to run".into()],
             "ran 0 command(s)".into(),
+            1,
+            0,
+            1,
         ));
     }
     let before = snap_tree(root, false).map_err(|e| e.to_string())?;
     let (mut f, req0) = (Vec::new(), jb(sp, "require_exit_zero", true));
+    let (mut executed, mut first_err_code) = (0u64, 0i32);
     for a in &cmds {
-        let j = a.join(" ");
+        let j = redact_or_mask(&a.join(" "));
         match run_cmd_bounded(root, a, to) {
-            Ok((_, true, _)) => f.push(format!("timed out: {j}")),
-            Ok((c, false, e)) if req0 && c != 0 => f.push(format!("'{j}' exit {c}: {e}")),
-            Err(e) => f.push(e),
-            Ok(_) => {}
+            Ok((_, true, _)) => {
+                executed += 1;
+                if first_err_code == 0 {
+                    first_err_code = 124;
+                }
+                f.push(format!("timed out: {j}"));
+            }
+            Ok((c, false, e)) if req0 && c != 0 => {
+                executed += 1;
+                if first_err_code == 0 {
+                    first_err_code = c;
+                }
+                f.push(format!("'{j}' exit {c}: {}", redact_or_mask(&e)));
+            }
+            Err(e) => {
+                if first_err_code == 0 {
+                    first_err_code = 1;
+                }
+                f.push(redact_or_mask(&e));
+            }
+            Ok(_) => executed += 1,
         }
     }
     let after = snap_tree(root, false).map_err(|e| e.to_string())?;
@@ -186,7 +211,16 @@ fn run_ro_diff(sp: &JsonValue, root: &Path) -> Result<(Vec<String>, String), Str
             f.push(format!("created entry: {p}"));
         }
     }
-    Ok((f, format!("ran {} command(s)", cmds.len())))
+    if first_err_code == 0 && !f.is_empty() {
+        first_err_code = 1;
+    }
+    Ok((
+        f,
+        format!("ran {} command(s)", cmds.len()),
+        cmds.len() as u64,
+        executed,
+        first_err_code,
+    ))
 }
 
 fn check_deps(doc: &TomlValue, lbl: &str, out: &mut Vec<String>) {
@@ -347,24 +381,80 @@ fn bad_target(sp: &JsonValue, root: &Path) -> Option<PraxisError> {
 /// marks `fixture_defect = true` and `quarantined = true`.
 pub fn run_oracle(pack: &OraclePack, repo_root: &Path, clean_head_check: bool) -> OracleRunResult {
     let t0 = Instant::now();
+    let git_tree = git_util::head_tree_hash(repo_root);
     let was_clean = clean_head_check && matches!(git_util::is_clean_head(repo_root), Ok(true));
     let sp = &pack.spec;
-    let uo =
-        |r: Result<(Vec<String>, String), String>| r.unwrap_or_else(|e| (vec![e], "err".into()));
-    let (findings, details) = if let Some(e) = bad_target(sp, repo_root) {
-        (vec![e.to_string()], format!("target rejected: {}", e.code))
-    } else {
-        match probe_type(pack) {
-            "readonly_fs_diff" | "command_probe" => uo(run_ro_diff(sp, repo_root)),
-            "cargo_zero_deps" => uo(run_cargo_zero_deps(sp, repo_root)),
-            "diff_suppression_scan" => uo(run_diff_scan(sp, repo_root)),
-            "path_confinement_probe" => run_path_probe(sp, repo_root),
-            "probatio_fault_pack" => chk_items(ja(sp, "faults"), "faults", "id", "kind", false),
-            "chisel_always_run" => chk_items(ja(sp, "rules"), "rules", "glob", "tests", true),
-            o => (vec![format!("unsupported '{o}'")], "unsupported".into()),
+    let uo = |r: Result<(Vec<String>, String), String>| match r {
+        Ok((f, d)) => {
+            let ec = i32::from(!f.is_empty());
+            (f, d, 1u64, 1u64, ec)
         }
+        Err(e) => (vec![e], "err".into(), 1u64, 0u64, 1i32),
     };
+    let (findings, details, expected_t, executed_t, exit_code) =
+        if let Some(e) = bad_target(sp, repo_root) {
+            (
+                vec![e.to_string()],
+                format!("target rejected: {}", e.code),
+                1u64,
+                0u64,
+                1i32,
+            )
+        } else {
+            match probe_type(pack) {
+                "readonly_fs_diff" | "command_probe" => match run_ro_diff(sp, repo_root) {
+                    Ok(v) => v,
+                    Err(e) => (vec![e], "err".into(), 1, 0, 1),
+                },
+                "cargo_zero_deps" => uo(run_cargo_zero_deps(sp, repo_root)),
+                "diff_suppression_scan" => uo(run_diff_scan(sp, repo_root)),
+                "bilanx_replay" => match builtins::run_bilanx_replay(sp, repo_root) {
+                    Ok((f, d, n)) => {
+                        let ec = i32::from(!f.is_empty());
+                        (f, d, n, n, ec)
+                    }
+                    Err(e) => (vec![e], "err".into(), 1, 0, 1),
+                },
+                "path_confinement_probe" => {
+                    let (f, d) = run_path_probe(sp, repo_root);
+                    let ec = i32::from(!f.is_empty());
+                    (f, d, 1, 1, ec)
+                }
+                "probatio_fault_pack" => {
+                    let items = ja(sp, "faults");
+                    let (f, d) = chk_items(items, "faults", "id", "kind", false);
+                    let n = (items.len() as u64).max(1);
+                    let ex = if items.is_empty() { 0 } else { n };
+                    let ec = i32::from(!f.is_empty());
+                    (f, d, n, ex, ec)
+                }
+                "chisel_always_run" => {
+                    let items = ja(sp, "rules");
+                    let (f, d) = chk_items(items, "rules", "glob", "tests", true);
+                    let n = (items.len() as u64).max(1);
+                    let ex = if items.is_empty() { 0 } else { n };
+                    let ec = i32::from(!f.is_empty());
+                    (f, d, n, ex, ec)
+                }
+                o => (
+                    vec![format!("unsupported '{o}'")],
+                    "unsupported".into(),
+                    1,
+                    0,
+                    1,
+                ),
+            }
+        };
+    let findings: Vec<String> = findings.into_iter().map(|s| redact_or_mask(&s)).collect();
+    let details = redact_or_mask(&details);
     let (passed, q) = (findings.is_empty(), !findings.is_empty() && was_clean);
+    let exit_code = if passed {
+        0
+    } else if exit_code == 0 {
+        1
+    } else {
+        exit_code
+    };
     OracleRunResult {
         oracle_id: pack.id.clone(),
         passed,
@@ -374,11 +464,46 @@ pub fn run_oracle(pack: &OraclePack, repo_root: &Path, clean_head_check: bool) -
         runtime_ms: t0.elapsed().as_millis() as u64,
         details,
         findings,
+        git_tree,
+        exit_code,
+        expected_target_count: expected_t,
+        executed_target_count: executed_t,
+        skipped_target_count: 0,
+        stderr_clean: passed,
     }
 }
 
 /// Update [`OraclePack`] telemetry; immediately quarantines on `res.quarantined` or `fixture_defect_count >= 2`.
+/// Never auto-promotes bespoke command oracles without Law G6 + Law G8 verification.
 pub fn apply_oracle_run_telemetry(pack: &mut OraclePack, res: &OracleRunResult) {
+    apply_oracle_run_telemetry_inner(pack, res, false);
+}
+
+/// Repo-aware telemetry update: permits a quarantined bespoke oracle to recover to `Active`
+/// only after passing full Law G6 hygiene + Law G8 (`--self-test` + orthogonal authorship).
+pub fn apply_oracle_run_telemetry_checked(
+    pack: &mut OraclePack,
+    res: &OracleRunResult,
+    repo_root: &Path,
+) {
+    let verified = pack.state == OracleState::QuarantinedOracle
+        && res.passed
+        && !res.fixture_defect
+        && crate::oracle_hygiene::is_bespoke_command_oracle(pack)
+        && {
+            let mut cand = pack.clone();
+            cand.state = OracleState::Active;
+            crate::oracle_selftest::validate_oracle_registration(&cand, repo_root, true, true)
+                .passed
+        };
+    apply_oracle_run_telemetry_inner(pack, res, verified);
+}
+
+fn apply_oracle_run_telemetry_inner(
+    pack: &mut OraclePack,
+    res: &OracleRunResult,
+    bespoke_verified: bool,
+) {
     let prev = u128::from(pack.telemetry.runs);
     pack.telemetry.runs = pack.telemetry.runs.saturating_add(1);
     pack.telemetry.catches += u32::from(res.caught_defect && !res.fixture_defect);
@@ -387,44 +512,15 @@ pub fn apply_oracle_run_telemetry(pack: &mut OraclePack, res: &OracleRunResult) 
     pack.telemetry.avg_runtime_ms = (tot / u128::from(pack.telemetry.runs)) as u64;
     if res.quarantined || (res.fixture_defect && pack.telemetry.fixture_defect_count >= 2) {
         pack.state = OracleState::QuarantinedOracle;
-    } else if pack.state == OracleState::QuarantinedOracle && res.passed && !res.fixture_defect {
+    } else if pack.state == OracleState::QuarantinedOracle
+        && res.passed
+        && !res.fixture_defect
+        && (!crate::oracle_hygiene::is_bespoke_command_oracle(pack) || bespoke_verified)
+    {
         pack.state = OracleState::Active;
         pack.telemetry.fixture_defect_count = 0;
     }
     pack.stamp = pack.compute_stamp();
-}
-
-/// Export a portable Probatio, Chisel, or generic JSON template for an [`OraclePack`].
-pub fn export_oracle_template(pack: &OraclePack) -> JsonValue {
-    let (s, pt) = (|x: &str| JsonValue::Str(x.into()), probe_type(pack));
-    let arr = |k| JsonValue::Array(ja(&pack.spec, k).to_vec());
-    let mut b = vec![("format", s(pt)), ("schema_version", JsonValue::Int(1))];
-    if matches!(pt, "probatio_fault_pack" | "chisel_always_run") {
-        b.extend([("oracle_id", s(&pack.id)), ("stamp", s(&pack.stamp))]);
-    }
-    match pt {
-        "probatio_fault_pack" => {
-            b.push(("cli_hint", s("probatio mutate patch --faults <file>")));
-            b.push(("match", pack.match_spec.to_json()));
-            b.push(("faults", arr("faults")));
-        }
-        "chisel_always_run" => {
-            let rules = arr("rules");
-            let mut md = String::from("## Chisel Always-Run Guards\n");
-            for r in rules.as_array().unwrap_or(&[]) {
-                let a = ja(r, "tests");
-                let ts: Vec<_> = a.iter().filter_map(JsonValue::as_str).collect();
-                let (g, j) = (js(r, "glob").unwrap_or("*"), ts.join(", "));
-                md.push_str(&format!("- `{g}` -> {j}\n"));
-            }
-            b.extend([("rules", rules), ("agents_md_block", JsonValue::Str(md))]);
-        }
-        _ => {
-            b[0].1 = s("praxis_oracle_pack");
-            b.push(("oracle", pack.to_json()));
-        }
-    }
-    JsonValue::object(b)
 }
 
 #[cfg(test)]

@@ -48,7 +48,8 @@ impl JVal for u64 {
     }
     fn from_jv(v: &JsonValue, c: &str) -> Result<Self, PraxisError> {
         v.as_u64()
-            .ok_or_else(|| PraxisError::parse(format!("expected u64 for {c}")))
+            .filter(|&n| n <= i64::MAX as u64)
+            .ok_or_else(|| PraxisError::parse(format!("expected u64 (<= i64::MAX) for {c}")))
     }
 }
 

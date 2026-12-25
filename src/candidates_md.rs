@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::path_norm::is_symlink_or_reparse;
+use crate::path_norm::{check_safe_path, is_symlink_or_reparse};
 use crate::schema::{ErrorCode, PraxisError};
 
 const MAX_MD_BYTES: u64 = 4 * 1024 * 1024;
@@ -31,6 +31,7 @@ pub(crate) fn norm_lf(s: &str) -> String {
 }
 
 fn read_md(p: &Path) -> Result<String, PraxisError> {
+    check_safe_path(p, false)?;
     let m = fs::symlink_metadata(p).map_err(|e| io_err(p, e.to_string()))?;
     if is_symlink_or_reparse(&m) {
         return Err(PraxisError::with_path(
@@ -53,6 +54,7 @@ fn read_md(p: &Path) -> Result<String, PraxisError> {
 }
 
 fn collect_md_files(root: &Path) -> Result<Vec<PathBuf>, PraxisError> {
+    check_safe_path(root, false)?;
     let meta = fs::symlink_metadata(root).map_err(|e| io_err(root, e.to_string()))?;
     if is_symlink_or_reparse(&meta) {
         return Err(PraxisError::with_path(

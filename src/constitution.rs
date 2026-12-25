@@ -7,9 +7,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use crate::path_norm::is_symlink_or_reparse;
+use crate::proc_tree::{trusted_sigillum_bin, trusted_ssh_keygen_bin};
 use crate::schema::{ErrorCode, PraxisError};
 use crate::velum::json::JsonValue;
-use crate::velum::os_tools::{probe_binary, run_with_deadline, ToolLedgerState};
+use crate::velum::os_tools::run_with_deadline;
+use crate::velum::root::strip_verbatim_prefix;
 use crate::velum::stamp::{self, Scheme, Stamp};
 use crate::velum::toml::{self, TomlValue};
 
@@ -149,6 +151,18 @@ fn load_layer(
 }
 
 pub fn verify_constitution_sig(tp: &Path, sp: &Path, ap: &Path) -> Result<(), PraxisError> {
+    let sig_bin = trusted_sigillum_bin();
+    let ssh_bin = trusted_ssh_keygen_bin();
+    verify_constitution_sig_with_bins(tp, sp, ap, sig_bin.as_deref(), ssh_bin.as_deref())
+}
+
+pub(crate) fn verify_constitution_sig_with_bins(
+    tp: &Path,
+    sp: &Path,
+    ap: &Path,
+    sigillum_bin: Option<&Path>,
+    ssh_keygen_bin: Option<&Path>,
+) -> Result<(), PraxisError> {
     for p in [tp, sp, ap] {
         if !probe_path(p, false, false)? {
             return Err(tamp("missing required file", p));
@@ -163,16 +177,32 @@ pub fn verify_constitution_sig(tp: &Path, sp: &Path, ap: &Path) -> Result<(), Pr
     if !has_pr {
         return Err(tamp("allowed_signers has no principals", ap));
     }
-    let (Some(ts), Some(ss), Some(as_)) = (tp.to_str(), sp.to_str(), ap.to_str()) else {
+    let (tp_c, sp_c, ap_c) = (
+        strip_verbatim_prefix(tp),
+        strip_verbatim_prefix(sp),
+        strip_verbatim_prefix(ap),
+    );
+    let (Some(ts), Some(ss), Some(as_)) = (tp_c.to_str(), sp_c.to_str(), ap_c.to_str()) else {
         return Err(err_p(ErrorCode::PathConfinement, "non-UTF-8 path", tp));
     };
     let pls: &[&[u8]] = if c1 == raw { &[&c1] } else { &[&c1, &raw] };
-    // Win32-OpenSSH `ssh-keygen.exe` aborts (exit 255) under `env_clear()` without `ProgramData`.
-    let pd = std::env::var("ProgramData").ok();
-    let ev = pd.as_deref().map(|v| [("ProgramData", v)]);
-    let ev = ev.as_ref().map_or(&[][..], |a| &a[..]);
-    let run = |bin, args: &[&str], st| -> Result<Vec<u8>, String> {
-        let o = run_with_deadline(bin, args, st, Duration::from_secs(10), 65536, ev)
+    // Never inherit caller PATH, SystemRoot, or ProgramData; derive Win32 runtime vars from OS.
+    let mut env_owned: Vec<(&str, String)> = vec![("PATH", String::new())];
+    #[cfg(windows)]
+    if let Some(sys_dir) = crate::oslock::windows_system_dir() {
+        if let Some(win_root) = sys_dir.parent().and_then(Path::to_str) {
+            env_owned.push(("SystemRoot", win_root.to_string()));
+        }
+        if let Some(pd) = crate::oslock::windows_program_data(&sys_dir).to_str() {
+            env_owned.push(("ProgramData", pd.to_string()));
+        }
+    }
+    let ev: Vec<(&str, &str)> = env_owned.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let run = |bin: &Path, args: &[&str], st| -> Result<Vec<u8>, String> {
+        let bstr = bin
+            .to_str()
+            .ok_or_else(|| "non-UTF-8 binary path".to_string())?;
+        let o = run_with_deadline(bstr, args, st, Duration::from_secs(10), 65536, &ev)
             .map_err(|e| e.to_string())?;
         if !o.timed_out && o.exit_code == 0 {
             return Ok(o.stdout);
@@ -181,14 +211,14 @@ pub fn verify_constitution_sig(tp: &Path, sp: &Path, ap: &Path) -> Result<(), Pr
         Err(String::from_utf8_lossy(m).trim().into())
     };
     let mut last = String::new();
-    if probe_binary("sigillum") == ToolLedgerState::Pass {
+    if let Some(sig_bin) = sigillum_bin {
         for (i, _) in pls.iter().enumerate() {
             for ns in SIG_NS {
                 let mut a = vec!["verify-sig", "--signers", as_, "--sig", ss];
                 a.extend(["--namespace", ns]);
                 (i == 1).then(|| a.push("--raw"));
                 a.push(ts);
-                let Err(e) = run("sigillum", &a, None) else {
+                let Err(e) = run(sig_bin, &a, None) else {
                     return Ok(());
                 };
                 last = e;
@@ -196,15 +226,15 @@ pub fn verify_constitution_sig(tp: &Path, sp: &Path, ap: &Path) -> Result<(), Pr
         }
         return Err(tamp(format!("sigillum verify-sig failed: {last}"), sp));
     }
-    if probe_binary("ssh-keygen") == ToolLedgerState::Pass {
+    if let Some(ssh_bin) = ssh_keygen_bin {
         let fa = ["-Y", "find-principals", "-s", ss, "-f", as_];
-        let out = String::from_utf8_lossy(&run("ssh-keygen", &fa, None).map_err(|e| tamp(e, sp))?)
+        let out = String::from_utf8_lossy(&run(ssh_bin, &fa, None).map_err(|e| tamp(e, sp))?)
             .into_owned();
         for pr in out.lines().map(str::trim).filter(|l| !l.is_empty()) {
             for pl in pls {
                 for ns in SIG_NS {
                     let a = ["-Y", "verify", "-f", as_, "-I", pr, "-n", ns, "-s", ss];
-                    let Err(e) = run("ssh-keygen", &a, Some(pl)) else {
+                    let Err(e) = run(ssh_bin, &a, Some(pl)) else {
                         return Ok(());
                     };
                     last = e;
@@ -213,7 +243,10 @@ pub fn verify_constitution_sig(tp: &Path, sp: &Path, ap: &Path) -> Result<(), Pr
         }
         return Err(tamp(format!("ssh-keygen verify failed: {last}"), sp));
     }
-    Err(tamp("neither sigillum nor ssh-keygen found", sp))
+    Err(tamp(
+        "neither trusted sigillum nor trusted ssh-keygen found",
+        sp,
+    ))
 }
 
 pub fn write_initial_constitution(dir: &Path, c: &Constitution) -> Result<String, PraxisError> {
@@ -367,12 +400,12 @@ mod tests {
         let bad_t = format!("{}\n# x\n", default_toml());
         fs::write(dir.join("constitution.toml"), bad_t).unwrap();
         assert_eq!(ld(&dir).unwrap_err().code, tc);
-        if probe_binary("ssh-keygen") == ToolLedgerState::Pass {
+        if let Some(ssh_bin) = trusted_ssh_keygen_bin() {
             write_initial_constitution(&dir, &d).unwrap();
             let (k, tp) = (dir.join("k"), dir.join("constitution.toml"));
             let (ks, ts) = (k.to_str().unwrap(), tp.to_str().unwrap());
             let run = |a: &[&str]| {
-                let mut cmd = Command::new("ssh-keygen");
+                let mut cmd = Command::new(&ssh_bin);
                 cmd.args(a).status().unwrap().success()
             };
             let sign = |p: &str| assert!(run(&["-Y", "sign", "-f", ks, "-n", "praxis", p]));

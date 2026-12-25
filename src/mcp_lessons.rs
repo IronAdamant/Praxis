@@ -149,7 +149,7 @@ pub(super) fn do_reject(paths: &StorePaths, a: &crate::velum::json::JsonValue) -
 fn compact_episode_json(e: &Episode) -> JsonValue {
     JsonValue::object(vec![
         ("id", js(&e.id)),
-        ("seq", Int(e.seq as i64)),
+        ("seq", Int(i64::try_from(e.seq).unwrap_or(i64::MAX))),
         (
             "timestamp_ms",
             Int(i64::try_from(e.timestamp_ms).unwrap_or(i64::MAX)),

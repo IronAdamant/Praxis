@@ -2210,7 +2210,7 @@ fn round3a_standalone_clean_path_full_cli_workflow() {
     // 8. oracle list & oracle run
     let (col, vol) = run(&["oracle", "list"]);
     assert_eq!(col, 0);
-    assert_eq!(ju64(&vol, "count"), 2);
+    assert_eq!(ju64(&vol, "count"), 3);
     let (cor, vor) = run(&["oracle", "run", "--id", "orc_cargo_zero_deps_00000002"]);
     assert_eq!(cor, 0);
     assert!(jbool(&vor, "passed"));
