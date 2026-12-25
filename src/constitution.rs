@@ -187,6 +187,7 @@ pub(crate) fn verify_constitution_sig_with_bins(
     };
     let pls: &[&[u8]] = if c1 == raw { &[&c1] } else { &[&c1, &raw] };
     // Never inherit caller PATH, SystemRoot, or ProgramData; derive Win32 runtime vars from OS.
+    #[cfg_attr(not(windows), allow(unused_mut))]
     let mut env_owned: Vec<(&str, String)> = vec![("PATH", String::new())];
     #[cfg(windows)]
     if let Some(sys_dir) = crate::oslock::windows_system_dir() {

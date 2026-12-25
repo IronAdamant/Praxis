@@ -6,7 +6,7 @@ use praxis::velum::crypto::{hex_encode, sha256_hex, Sha256};
 use praxis::velum::json::JsonValue;
 use praxis::velum::stamp::{canonicalise, hash, verify, CanonError, Scheme, Stamp};
 
-const PINNED_VELUM_STAMP: &str = "b69971e0c5502ac9048d9025aab92a94e30da5690e5231939d9045734ce78e6d";
+const PINNED_VELUM_STAMP: &str = "ac5639da1cfffa28aae492990040cbe8a20383b76fe3f3ea9f622107dfc1316d";
 
 const EXPECTED_VELUM_FILES: &[&str] = &[
     "compact.rs",

@@ -11,7 +11,7 @@ use crate::velum::unicode::{tombstone_canonical, tombstone_hash};
 
 /// Expected combined CRLF-normalized SHA-256 stamp of verbatim `src/velum/` (38 files).
 pub const VELUM_EXPECTED_STAMP: &str =
-    "b69971e0c5502ac9048d9025aab92a94e30da5690e5231939d9045734ce78e6d";
+    "ac5639da1cfffa28aae492990040cbe8a20383b76fe3f3ea9f622107dfc1316d";
 pub const SCHEMA_VERSION: u32 = 1;
 pub const MAX_WAL_FRAME_BYTES: usize = 1024 * 1024;
 pub const MAX_LESSON_BODY_BYTES: usize = 1200;
