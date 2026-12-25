@@ -88,5 +88,30 @@ fn confinement_blocks_traversal_and_symlinks() {
     }
     let fut = confine_to_root(&root, Path::new(".praxis/future/state.wal")).unwrap();
     assert!(fut.ends_with(".praxis/future/state.wal") && !root.join(".praxis/future").exists());
+    #[cfg(unix)]
+    {
+        let alias = base.join("repo_alias");
+        std::os::unix::fs::symlink(&root, &alias).unwrap();
+        let canon = fs::canonicalize(&root).unwrap();
+        assert_eq!(
+            normalize_repo_rel(Some(&canon), &alias.join("src/ok.rs").to_string_lossy()),
+            "src/ok.rs"
+        );
+        assert_eq!(
+            normalize_repo_rel(Some(&canon), &alias.join("src/future.rs").to_string_lossy()),
+            "src/future.rs"
+        );
+        assert_eq!(
+            rel_under_root(&canon, &alias.join(".praxis")),
+            Some(PathBuf::from(".praxis"))
+        );
+        let sym_sub = root.join("sym_sub");
+        std::os::unix::fs::symlink(&outside, &sym_sub).unwrap();
+        let rel = rel_under_root(&canon, &alias.join("sym_sub/.praxis")).unwrap();
+        assert_eq!(
+            check_no_symlink_components(&canon, &rel).unwrap_err().code,
+            ErrorCode::SymlinkEscape
+        );
+    }
     let _ = fs::remove_dir_all(&base);
 }
