@@ -4,6 +4,13 @@ All notable changes to Praxis are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - 2026-12-26
+
+### Added & Hardened (vNext Evolution, Velum v0.3.6 & Adversarial QA)
+- **Full 38-File Embedded `Velum v0.3.6` Core (`src/velum/`, `stamp=b69971e0...`):** Synced all 38 verbatim core modules verified via `velum embed-check src/velum` and `tests/velum_copy.rs`.
+- **Law G6/G7/G8 Oracle Hygiene, Self-Test & Schema v2 Receipts (`src/oracle_hygiene.rs`, `src/receipts.rs`, `src/adapters_suite.rs`):** Added Law G6/G7/G8 oracle pack hygiene & negative evasion self-test validation, Schema v2 `host_oracle` fail-closed receipt verification, accurate `signals.causal_fix_verified` (true only on clean-HEAD passing Trammel `verify_fix` / `CAUSAL_VERIFIED`), per-call `project_root`, compact-by-default MCP shaping, and 5-state `health`.
+- **Trusted OS Execution, Windows CRLF & MCP Framing (`src/oslock.rs`, `src/proc_tree.rs`, `src/constitution.rs`, `src/mcp.rs`):** Resolved `sigillum` strictly from sibling `current_exe().parent()` / canonical OS-home `~/.cargo/bin`, `ssh-keygen` & `taskkill` strictly from `GetSystemDirectoryW` / root-owned Unix system paths (zero `SystemRoot` or `PATH` fallback), and fixed OS `git` with full ancestor symlink checks & local-first Windows `core.autocrlf` (UTF-8 BOM, bare booleans, main-worktree `worktreeConfig`); preserved top-level primitive `"id"` on oversized `>4 MiB` MCP lines and split new integration tests `<500` executable LOC (`163` tests).
+
 ## [0.2.0] - 2026-12-18
 
 ### Added
