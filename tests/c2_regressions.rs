@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use praxis::constitution::{write_initial_constitution, Constitution};
+#[cfg(windows)]
 use praxis::git_util;
 use praxis::mcp::{Access, PraxisMcpServer, MAX_LINE_BYTES};
 use praxis::proc_tree::{
