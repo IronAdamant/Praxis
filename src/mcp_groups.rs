@@ -101,7 +101,16 @@ pub(super) fn build_tool_spec(m: &ToolMeta) -> ToolSpec {
         props.push((key, val));
     }
     if !props.iter().any(|(k, _)| *k == "allow_home_root") {
-        props.push(("allow_home_root", ty_j("boolean")));
+        props.push((
+            "allow_home_root",
+            JsonValue::object(vec![
+                ("type", Str("boolean".into())),
+                (
+                    "description",
+                    Str("Allow operating on $HOME or a filesystem root".into()),
+                ),
+            ]),
+        ));
     }
     let mut schema = JsonValue::object(vec![
         ("type", Str("object".into())),

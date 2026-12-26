@@ -12,10 +12,7 @@ pub(crate) fn warn_unknown_key_once(ctx: &str, key: &str) {
     static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     let tag = format!("{ctx}\0{key}");
     let guard = SEEN.get_or_init(|| Mutex::new(HashSet::new()));
-    let newly_inserted = guard
-        .lock()
-        .map(|mut set| set.insert(tag))
-        .unwrap_or(true);
+    let newly_inserted = guard.lock().map(|mut set| set.insert(tag)).unwrap_or(true);
     if newly_inserted {
         eprintln!("praxis: warning: unknown key '{key}' in {ctx} preserved verbatim");
     }

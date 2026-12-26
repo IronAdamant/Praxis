@@ -53,7 +53,9 @@ impl StorePaths {
     pub fn for_args(&self, a: &JsonValue) -> Result<Self, ToolResult> {
         let env_allow = std::env::var("MEM_HARNESS_ALLOW_HOME_ROOT")
             .ok()
-            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
+            .is_some_and(|v| {
+                matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes")
+            });
         let allow_home = abool(a, "allow_home_root", false) || env_allow;
         let (valid, overridden) = crate::root_compact::resolve_mcp_root(
             self.repo_root.as_deref(),
@@ -81,6 +83,9 @@ pub(super) fn ok_j(v: JsonValue) -> TRes {
 }
 pub(super) fn inv(m: impl Into<String>) -> ToolResult {
     ToolResult::err(ErrorClass::InvalidParams, m)
+}
+fn denied(m: impl Into<String>) -> ToolResult {
+    ToolResult::err(ErrorClass::PolicyDenied, m)
 }
 pub(super) fn jmap<T>(it: impl IntoIterator<Item = T>, f: fn(T) -> JsonValue) -> JsonValue {
     Array(it.into_iter().map(f).collect())
@@ -426,7 +431,8 @@ fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {
                 }
                 rj.push(res.to_json());
             }
-            if rec && !rs.is_empty() {
+            let recorded = rec && !rs.is_empty();
+            if recorded {
                 c.append(&rs)?;
                 return ok_j(JsonValue::object(vec![
                     ("recorded", Bool(true)),
@@ -454,10 +460,7 @@ fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {
             if crate::oracle_selftest::extract_oracle_cmd(&p).is_some()
                 || crate::oracle_hygiene::is_bespoke_command_oracle(&p)
             {
-                return Err(ToolResult::err(
-                    ErrorClass::PolicyDenied,
-                    "'praxis_oracle' refuses executing bespoke command_probe / oracle_cmd over MCP; run 'praxis oracle verify' via CLI instead",
-                ));
+                return Err(denied("'praxis_oracle' refuses executing bespoke command_probe / oracle_cmd over MCP; run 'praxis oracle verify' via CLI instead"));
             }
             let v = crate::oracle_selftest::validate_oracle_registration(&p, c.rp()?, false, false);
             fenced_ok(v.to_json())
@@ -476,22 +479,13 @@ fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {
                 return Err(inv("empty oracle summary"));
             }
             let raw = format!("{}\n{}", p.summary, p.spec.to_json_string());
-            let ok = matches!(
-                redact(&raw, PrivacyMode::Strict),
-                Ok(r) if !r.rejected && r.findings.is_empty()
-            );
-            if !ok {
-                return Err(ToolResult::err(
-                    ErrorClass::PolicyDenied,
-                    "[SECRET_REJECTED] secret in oracle summary",
-                ));
+            if !matches!(redact(&raw, PrivacyMode::Strict), Ok(r) if !r.rejected && r.findings.is_empty())
+            {
+                return Err(denied("[SECRET_REJECTED] secret in oracle summary"));
             }
             let is_reg = act == "register";
             if crate::oracle_selftest::extract_oracle_cmd(&p).is_some() {
-                return Err(ToolResult::err(
-                    ErrorClass::PolicyDenied,
-                    "'praxis_oracle' refuses executing spec.oracle_cmd over MCP; register via 'praxis oracle register' CLI instead",
-                ));
+                return Err(denied("'praxis_oracle' refuses executing spec.oracle_cmd over MCP; register via 'praxis oracle register' CLI instead"));
             }
             let verdict = crate::oracle_selftest::validate_oracle_registration(
                 &p,
@@ -500,10 +494,7 @@ fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {
                 is_reg && p.state == OracleState::Active,
             );
             if !verdict.passed {
-                return Err(ToolResult::err(
-                    ErrorClass::PolicyDenied,
-                    verdict.to_json().to_json_string(),
-                ));
+                return Err(denied(verdict.to_json().to_json_string()));
             }
             p.stamp = p.compute_stamp();
             let st = c.append(&[WalRecord::upsert_oracle(p.clone())])?;

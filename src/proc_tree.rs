@@ -477,23 +477,9 @@ pub fn run_cmd_bounded_capture(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    for key in [
-        "PATH",
-        "HOME",
-        "USER",
-        "LOGNAME",
-        "TMPDIR",
-        "TEMP",
-        "TMP",
-        "LANG",
-        "LC_ALL",
-        "CARGO_HOME",
-        "RUSTUP_HOME",
-        "SystemRoot",
-        "SYSTEMROOT",
-        "PATHEXT",
-        "USERPROFILE",
-    ] {
+    const SAFE_ENV: &str = "PATH HOME USER LOGNAME TMPDIR TEMP TMP LANG LC_ALL \
+        CARGO_HOME RUSTUP_HOME SystemRoot SYSTEMROOT PATHEXT USERPROFILE";
+    for key in SAFE_ENV.split_whitespace() {
         if let Some(val) = std::env::var_os(key) {
             c.env(key, val);
         }
@@ -506,50 +492,45 @@ pub fn run_cmd_bounded_capture(
     let mut ch = c.spawn().map_err(|e| e.to_string())?;
     #[cfg(windows)]
     let mut job = crate::oslock::ChildJob::attach(&ch);
-    let mut op = ch.stdout.take();
-    let mut ep = ch.stderr.take();
-    let (done_out_tx, done_out_rx) = mpsc::channel();
-    let (done_err_tx, done_err_rx) = mpsc::channel();
-    let oh = thread::spawn(move || {
-        let mut b = Vec::new();
-        if let Some(p) = op.as_mut() {
-            let _ = p.by_ref().take(262_144).read_to_end(&mut b);
-            let _ = io::copy(p, &mut io::sink());
-        }
-        let _ = done_out_tx.send(());
-        b
-    });
-    let eh = thread::spawn(move || {
-        let mut b = Vec::new();
-        if let Some(p) = ep.as_mut() {
-            let _ = p.by_ref().take(65536).read_to_end(&mut b);
-            let _ = io::copy(p, &mut io::sink());
-        }
-        let _ = done_err_tx.send(());
-        b
-    });
+    let spawn_cap = |mut pipe: Option<Box<dyn Read + Send>>, cap: u64| {
+        let (tx, rx) = mpsc::channel();
+        let h = thread::spawn(move || {
+            let mut b = Vec::new();
+            if let Some(p) = pipe.as_mut() {
+                let _ = p.by_ref().take(cap).read_to_end(&mut b);
+                let _ = io::copy(p, &mut io::sink());
+            }
+            let _ = tx.send(());
+            b
+        });
+        (rx, h)
+    };
+    let (done_out_rx, oh) = spawn_cap(ch.stdout.take().map(|p| Box::new(p) as _), 262_144);
+    let (done_err_rx, eh) = spawn_cap(ch.stderr.take().map(|p| Box::new(p) as _), 65_536);
     let dl = Instant::now() + timeout;
     loop {
         if let Some(s) = ch.try_wait().map_err(|e| e.to_string())? {
             let grace = Duration::from_millis(200);
-            let out_done = done_out_rx.recv_timeout(grace).is_ok();
-            let err_done = done_err_rx.recv_timeout(grace).is_ok();
+            let (out_done, err_done) = (
+                done_out_rx.recv_timeout(grace).is_ok(),
+                done_err_rx.recv_timeout(grace).is_ok(),
+            );
             #[cfg(unix)]
             kill_tree(&mut ch);
             #[cfg(windows)]
             if !out_done || !err_done {
                 kill_tree(&mut ch, &mut job);
             }
-            let ob = if out_done || done_out_rx.recv_timeout(Duration::from_millis(150)).is_ok() {
-                oh.join().unwrap_or_default()
-            } else {
-                Vec::new()
+            let wait_join = |done: bool, rx: mpsc::Receiver<()>, h: thread::JoinHandle<Vec<u8>>| {
+                let ok = done || rx.recv_timeout(Duration::from_millis(150)).is_ok();
+                if ok {
+                    h.join().unwrap_or_default()
+                } else {
+                    Vec::new()
+                }
             };
-            let eb = if err_done || done_err_rx.recv_timeout(Duration::from_millis(150)).is_ok() {
-                eh.join().unwrap_or_default()
-            } else {
-                Vec::new()
-            };
+            let ob = wait_join(out_done, done_out_rx, oh);
+            let eb = wait_join(err_done, done_err_rx, eh);
             let out_s = String::from_utf8_lossy(&ob).trim().into();
             let err_s = String::from_utf8_lossy(&eb).trim().into();
             return Ok((s.code().unwrap_or(-1), false, out_s, err_s));

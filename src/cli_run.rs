@@ -106,7 +106,7 @@ impl HeadTailCap {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct RunOutcome {
     pub exit_code: i32,
     pub abnormal: bool,
@@ -236,87 +236,76 @@ pub fn run_streaming(
         use std::os::unix::process::CommandExt;
         proc_cmd.process_group(0);
     }
-    let spawned = proc_cmd.spawn();
-    let mut child = match spawned {
+    let mut child = match proc_cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
-            let code = match e.kind() {
+            let exit_code = match e.kind() {
                 io::ErrorKind::NotFound => 127,
                 io::ErrorKind::PermissionDenied => 126,
                 _ => 1,
             };
-            let msg = e.to_string();
-            let len = msg.len() as u64;
+            let stderr = e.to_string();
+            let stderr_bytes = stderr.len() as u64;
             return RunOutcome {
-                exit_code: code,
+                exit_code,
                 abnormal: true,
-                stdout: String::new(),
-                stderr: msg,
-                stdout_bytes: 0,
-                stderr_bytes: len,
-                stdout_truncated: false,
-                stderr_truncated: false,
-                streamed: false,
+                stderr,
+                stderr_bytes,
+                ..Default::default()
             };
         }
     };
-    let out_pipe = child.stdout.take();
-    let err_pipe = child.stderr.take();
-    let (out_tx, out_rx) = std::sync::mpsc::channel();
-    let (err_tx, err_rx) = std::sync::mpsc::channel();
-    let out_t = out_pipe.map(|p| {
-        thread::spawn(move || {
-            let res = drain_pipe(p, live_out, max_capture);
-            let _ = out_tx.send(res);
-        })
-    });
-    let err_t = err_pipe.map(|p| {
-        thread::spawn(move || {
-            let res = drain_pipe(p, live_err, max_capture);
-            let _ = err_tx.send(res);
-        })
-    });
+    let spawn_drain = |pipe: Option<Box<dyn Read + Send>>, sink: Option<LiveSink>| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let h = pipe.map(|p| {
+            thread::spawn(move || {
+                let _ = tx.send(drain_pipe(p, sink, max_capture));
+            })
+        });
+        (rx, h)
+    };
+    let (out_rx, out_t) = spawn_drain(child.stdout.take().map(|p| Box::new(p) as _), live_out);
+    let (err_rx, err_t) = spawn_drain(child.stderr.take().map(|p| Box::new(p) as _), live_err);
     let status = child.wait();
     let grace = std::time::Duration::from_millis(200);
-    let mut out_res = out_t.as_ref().and_then(|_| out_rx.recv_timeout(grace).ok());
-    let mut err_res = err_t.as_ref().and_then(|_| err_rx.recv_timeout(grace).ok());
+    let out_res = out_t.as_ref().and_then(|_| out_rx.recv_timeout(grace).ok());
+    let err_res = err_t.as_ref().and_then(|_| err_rx.recv_timeout(grace).ok());
     #[cfg(unix)]
+    let (out_res, err_res) = if (out_t.is_some() && out_res.is_none())
+        || (err_t.is_some() && err_res.is_none())
     {
-        if (out_t.is_some() && out_res.is_none()) || (err_t.is_some() && err_res.is_none()) {
-            let pgid = format!("-{}", child.id());
-            let kill_bin = if Path::new("/bin/kill").is_file() {
-                "/bin/kill"
-            } else {
-                "/usr/bin/kill"
-            };
-            let _ = ProcCommand::new(kill_bin)
-                .env_clear()
-                .args(["-KILL", &pgid])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-            let after_kill = std::time::Duration::from_millis(200);
-            if out_t.is_some() && out_res.is_none() {
-                out_res = out_rx.recv_timeout(after_kill).ok();
-            }
-            if err_t.is_some() && err_res.is_none() {
-                err_res = err_rx.recv_timeout(after_kill).ok();
-            }
-        }
+        let kill_bin = if Path::new("/bin/kill").is_file() {
+            "/bin/kill"
+        } else {
+            "/usr/bin/kill"
+        };
+        let _ = ProcCommand::new(kill_bin)
+            .env_clear()
+            .args(["-KILL", &format!("-{}", child.id())])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        let retry = |res: Option<(String, u64, bool)>,
+                     t: &Option<thread::JoinHandle<()>>,
+                     rx: &std::sync::mpsc::Receiver<(String, u64, bool)>| {
+            res.or_else(|| t.as_ref().and_then(|_| rx.recv_timeout(grace).ok()))
+        };
+        (
+            retry(out_res, &out_t, &out_rx),
+            retry(err_res, &err_t, &err_rx),
+        )
+    } else {
+        (out_res, err_res)
+    };
+    if let (Some(_), Some(h)) = (&out_res, out_t) {
+        let _ = h.join();
     }
-    if out_res.is_some() {
-        if let Some(h) = out_t {
-            let _ = h.join();
-        }
+    if let (Some(_), Some(h)) = (&err_res, err_t) {
+        let _ = h.join();
     }
-    if err_res.is_some() {
-        if let Some(h) = err_t {
-            let _ = h.join();
-        }
-    }
-    let (stdout, stdout_bytes, stdout_truncated) = out_res.unwrap_or_else(|| (String::new(), 0, false));
-    let (stderr, stderr_bytes, stderr_truncated) = err_res.unwrap_or_else(|| (String::new(), 0, false));
+    let (stdout, stdout_bytes, stdout_truncated) = out_res.unwrap_or_default();
+    let (stderr, stderr_bytes, stderr_truncated) = err_res.unwrap_or_default();
     let (exit_code, abnormal) = match status {
         Ok(st) => {
             if let Some(code) = st.code() {
@@ -376,20 +365,16 @@ pub fn cmd_run(ctx: &EnvCtx, o: &Opts, mode: OutputMode) -> Res<(i32, JsonValue)
         ..Default::default()
     };
     fill_ep(ctx, &mut ep, 0);
-    if let Some(v) = o.host.clone() {
-        ep.host = v;
-    }
-    if let Some(v) = o.agent_id.clone() {
-        ep.agent_id = v;
-    }
-    if let Some(v) = o.role.clone() {
-        ep.role = v;
-    }
-    if let Some(v) = o.provider.clone() {
-        ep.provider = v;
-    }
-    if let Some(v) = o.model_id.clone() {
-        ep.model_id = v;
+    for (dst, src) in [
+        (&mut ep.host, &o.host),
+        (&mut ep.agent_id, &o.agent_id),
+        (&mut ep.role, &o.role),
+        (&mut ep.provider, &o.provider),
+        (&mut ep.model_id, &o.model_id),
+    ] {
+        if let Some(v) = src {
+            *dst = v.clone();
+        }
     }
     let combined = format!("{}\n{}", res.stdout, res.stderr);
     let runner = apply_log_ext(ctx, &mut ep, &combined, true, false);
@@ -419,6 +404,7 @@ pub fn cmd_run(ctx: &EnvCtx, o: &Opts, mode: OutputMode) -> Res<(i32, JsonValue)
     let safe_err = redact_or_mask(&res.stderr);
     let out_preview = preview_tail_safe(&safe_out, JSON_PREVIEW_BYTES);
     let err_preview = preview_tail_safe(&safe_err, JSON_PREVIEW_BYTES);
+    let as_i64 = |n: u64| Int(i64::try_from(n).unwrap_or(i64::MAX));
     let j = JsonValue::object(vec![
         ("ok", Bool(res.exit_code == 0)),
         ("command", cmd_json),
@@ -428,14 +414,8 @@ pub fn cmd_run(ctx: &EnvCtx, o: &Opts, mode: OutputMode) -> Res<(i32, JsonValue)
         ("signals", ep.signals.to_json()),
         ("reverts_triggered", Bool(hit)),
         ("streamed", Bool(res.streamed)),
-        (
-            "stdout_bytes",
-            Int(i64::try_from(res.stdout_bytes).unwrap_or(i64::MAX)),
-        ),
-        (
-            "stderr_bytes",
-            Int(i64::try_from(res.stderr_bytes).unwrap_or(i64::MAX)),
-        ),
+        ("stdout_bytes", as_i64(res.stdout_bytes)),
+        ("stderr_bytes", as_i64(res.stderr_bytes)),
         ("stdout_truncated", Bool(res.stdout_truncated)),
         ("stderr_truncated", Bool(res.stderr_truncated)),
         ("stdout", Str(out_preview)),
