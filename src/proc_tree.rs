@@ -471,11 +471,33 @@ pub fn run_cmd_bounded_capture(
     let mut c = Command::new(git_util::resolve_cmd_bin(bin));
     c.args(args)
         .current_dir(cwd)
+        .env_clear()
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    for key in [
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "LANG",
+        "LC_ALL",
+        "CARGO_HOME",
+        "RUSTUP_HOME",
+        "SystemRoot",
+        "SYSTEMROOT",
+        "PATHEXT",
+        "USERPROFILE",
+    ] {
+        if let Some(val) = std::env::var_os(key) {
+            c.env(key, val);
+        }
+    }
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -509,8 +531,25 @@ pub fn run_cmd_bounded_capture(
     let dl = Instant::now() + timeout;
     loop {
         if let Some(s) = ch.try_wait().map_err(|e| e.to_string())? {
-            let ob = oh.join().unwrap_or_default();
-            let eb = eh.join().unwrap_or_default();
+            let grace = Duration::from_millis(200);
+            let out_done = done_out_rx.recv_timeout(grace).is_ok();
+            let err_done = done_err_rx.recv_timeout(grace).is_ok();
+            #[cfg(unix)]
+            kill_tree(&mut ch);
+            #[cfg(windows)]
+            if !out_done || !err_done {
+                kill_tree(&mut ch, &mut job);
+            }
+            let ob = if out_done || done_out_rx.recv_timeout(Duration::from_millis(150)).is_ok() {
+                oh.join().unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let eb = if err_done || done_err_rx.recv_timeout(Duration::from_millis(150)).is_ok() {
+                eh.join().unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             let out_s = String::from_utf8_lossy(&ob).trim().into();
             let err_s = String::from_utf8_lossy(&eb).trim().into();
             return Ok((s.code().unwrap_or(-1), false, out_s, err_s));

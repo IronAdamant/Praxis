@@ -51,7 +51,10 @@ impl StorePaths {
     }
 
     pub fn for_args(&self, a: &JsonValue) -> Result<Self, ToolResult> {
-        let allow_home = abool(a, "allow_home_root", false);
+        let env_allow = std::env::var("MEM_HARNESS_ALLOW_HOME_ROOT")
+            .ok()
+            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"));
+        let allow_home = abool(a, "allow_home_root", false) || env_allow;
         let (valid, overridden) = crate::root_compact::resolve_mcp_root(
             self.repo_root.as_deref(),
             aget(a, "project_root"),
@@ -448,10 +451,12 @@ fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {
                     .next()
                     .ok_or_else(|| inv("provide id or pack"))?
             };
-            if ac == Access::ReadOnly && crate::oracle_selftest::extract_oracle_cmd(&p).is_some() {
+            if crate::oracle_selftest::extract_oracle_cmd(&p).is_some()
+                || crate::oracle_hygiene::is_bespoke_command_oracle(&p)
+            {
                 return Err(ToolResult::err(
                     ErrorClass::PolicyDenied,
-                    "'praxis_oracle' verify command execution denied in read-only mode",
+                    "'praxis_oracle' refuses executing bespoke command_probe / oracle_cmd over MCP; run 'praxis oracle verify' via CLI instead",
                 ));
             }
             let v = crate::oracle_selftest::validate_oracle_registration(&p, c.rp()?, false, false);
@@ -482,6 +487,12 @@ fn do_oracle(paths: &StorePaths, ac: Access, a: &JsonValue) -> TRes {
                 ));
             }
             let is_reg = act == "register";
+            if crate::oracle_selftest::extract_oracle_cmd(&p).is_some() {
+                return Err(ToolResult::err(
+                    ErrorClass::PolicyDenied,
+                    "'praxis_oracle' refuses executing spec.oracle_cmd over MCP; register via 'praxis oracle register' CLI instead",
+                ));
+            }
             let verdict = crate::oracle_selftest::validate_oracle_registration(
                 &p,
                 c.rp()?,

@@ -1,9 +1,25 @@
 //! Strict JSON codec trait and schema codegen macros for `schema.rs`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::{Mutex, OnceLock};
 
 use crate::schema::PraxisError;
 use crate::velum::json::JsonValue;
+
+/// Emit an unknown-key preservation warning to stderr at most once per `(ctx, key)`
+/// per process so repeated WAL/JSON reloads do not spam stderr on every tool call.
+pub(crate) fn warn_unknown_key_once(ctx: &str, key: &str) {
+    static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let tag = format!("{ctx}\0{key}");
+    let guard = SEEN.get_or_init(|| Mutex::new(HashSet::new()));
+    let newly_inserted = guard
+        .lock()
+        .map(|mut set| set.insert(tag))
+        .unwrap_or(true);
+    if newly_inserted {
+        eprintln!("praxis: warning: unknown key '{key}' in {ctx} preserved verbatim");
+    }
+}
 
 pub(super) trait JVal: Sized {
     fn to_jv(&self) -> JsonValue;
@@ -252,9 +268,9 @@ macro_rules! json_structs {
                                 }
                             )*
                             _ => {
-                                eprintln!(
-                                    "praxis: warning: unknown key '{k}' in {} preserved verbatim",
-                                    stringify!($name)
+                                crate::schema::macros::warn_unknown_key_once(
+                                    stringify!($name),
+                                    k,
                                 );
                                 extra.insert(k.clone(), v.clone());
                             }

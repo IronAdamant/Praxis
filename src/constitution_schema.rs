@@ -192,9 +192,9 @@ macro_rules! define_constitution {
                                 }
                             )+
                             _ => {
-                                eprintln!(
-                                    "praxis: warning: unknown key '{k}' in {} preserved verbatim",
-                                    stringify!($sec)
+                                crate::schema::macros::warn_unknown_key_once(
+                                    stringify!($sec),
+                                    k,
                                 );
                                 self.extra.insert(k.into(), v.clone());
                             }
@@ -325,9 +325,7 @@ macro_rules! define_constitution {
                             }
                         )+
                         _ => {
-                            eprintln!(
-                                "praxis: warning: unknown key '{k}' in constitution preserved verbatim"
-                            );
+                            crate::schema::macros::warn_unknown_key_once("constitution", k);
                             self.extra.insert(k.into(), v.clone());
                         }
                     }

@@ -110,7 +110,19 @@ fn load_layer(
             &sp,
         ));
     }
-    let exp = Stamp::parse(fs::read_to_string(&sp)?.trim()).map_err(|e| tamp(e.0, &sp))?;
+    let exp_raw = {
+        use std::io::Read;
+        let mut buf = Vec::new();
+        let f = fs::File::open(&sp).map_err(|e| tamp(format!("read stamp: {e}"), &sp))?;
+        f.take(4097)
+            .read_to_end(&mut buf)
+            .map_err(|e| tamp(format!("read stamp: {e}"), &sp))?;
+        if buf.len() > 4096 {
+            return Err(tamp("constitution.stamp exceeds 4 KiB limit", &sp));
+        }
+        String::from_utf8(buf).map_err(|e| tamp(format!("UTF-8: {e}"), &sp))?
+    };
+    let exp = Stamp::parse(exp_raw.trim()).map_err(|e| tamp(e.0, &sp))?;
     let v = stamp::verify(raw.as_bytes(), &exp).map_err(|e| tamp(e.to_string(), &tp))?;
     if !v.matches {
         return Err(tamp(format!("stamp mismatch: {exp} != {}", v.actual), &tp));

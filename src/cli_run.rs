@@ -225,12 +225,18 @@ pub fn run_streaming(
     max_capture: usize,
 ) -> RunOutcome {
     let streamed = live_out.is_some() || live_err.is_some();
-    let spawned = ProcCommand::new(git_util::resolve_cmd_bin(&cmd[0]))
+    let mut proc_cmd = ProcCommand::new(git_util::resolve_cmd_bin(&cmd[0]));
+    proc_cmd
         .args(&cmd[1..])
         .current_dir(cwd)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        proc_cmd.process_group(0);
+    }
+    let spawned = proc_cmd.spawn();
     let mut child = match spawned {
         Ok(c) => c,
         Err(e) => {
@@ -256,15 +262,61 @@ pub fn run_streaming(
     };
     let out_pipe = child.stdout.take();
     let err_pipe = child.stderr.take();
-    let out_t = out_pipe.map(|p| thread::spawn(move || drain_pipe(p, live_out, max_capture)));
-    let err_t = err_pipe.map(|p| thread::spawn(move || drain_pipe(p, live_err, max_capture)));
+    let (out_tx, out_rx) = std::sync::mpsc::channel();
+    let (err_tx, err_rx) = std::sync::mpsc::channel();
+    let out_t = out_pipe.map(|p| {
+        thread::spawn(move || {
+            let res = drain_pipe(p, live_out, max_capture);
+            let _ = out_tx.send(res);
+        })
+    });
+    let err_t = err_pipe.map(|p| {
+        thread::spawn(move || {
+            let res = drain_pipe(p, live_err, max_capture);
+            let _ = err_tx.send(res);
+        })
+    });
     let status = child.wait();
-    let (stdout, stdout_bytes, stdout_truncated) = out_t
-        .and_then(|h| h.join().ok())
-        .unwrap_or_else(|| (String::new(), 0, false));
-    let (stderr, stderr_bytes, stderr_truncated) = err_t
-        .and_then(|h| h.join().ok())
-        .unwrap_or_else(|| (String::new(), 0, false));
+    let grace = std::time::Duration::from_millis(200);
+    let mut out_res = out_t.as_ref().and_then(|_| out_rx.recv_timeout(grace).ok());
+    let mut err_res = err_t.as_ref().and_then(|_| err_rx.recv_timeout(grace).ok());
+    #[cfg(unix)]
+    {
+        if (out_t.is_some() && out_res.is_none()) || (err_t.is_some() && err_res.is_none()) {
+            let pgid = format!("-{}", child.id());
+            let kill_bin = if Path::new("/bin/kill").is_file() {
+                "/bin/kill"
+            } else {
+                "/usr/bin/kill"
+            };
+            let _ = ProcCommand::new(kill_bin)
+                .env_clear()
+                .args(["-KILL", &pgid])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+            let after_kill = std::time::Duration::from_millis(200);
+            if out_t.is_some() && out_res.is_none() {
+                out_res = out_rx.recv_timeout(after_kill).ok();
+            }
+            if err_t.is_some() && err_res.is_none() {
+                err_res = err_rx.recv_timeout(after_kill).ok();
+            }
+        }
+    }
+    if out_res.is_some() {
+        if let Some(h) = out_t {
+            let _ = h.join();
+        }
+    }
+    if err_res.is_some() {
+        if let Some(h) = err_t {
+            let _ = h.join();
+        }
+    }
+    let (stdout, stdout_bytes, stdout_truncated) = out_res.unwrap_or_else(|| (String::new(), 0, false));
+    let (stderr, stderr_bytes, stderr_truncated) = err_res.unwrap_or_else(|| (String::new(), 0, false));
     let (exit_code, abnormal) = match status {
         Ok(st) => {
             if let Some(code) = st.code() {

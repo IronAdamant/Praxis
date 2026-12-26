@@ -168,11 +168,14 @@ fn classify(
         );
     }
     if !ph.exists {
-        return mk(
-            Missing,
-            "project store not initialized (first write creates .praxis/)".into(),
-            None,
-        );
+        let external = std::env::var_os("PRAXIS_DIR").is_some_and(|v| !v.is_empty())
+            || std::env::var_os("MEM_HARNESS_DATA_DIR").is_some_and(|v| !v.is_empty());
+        let msg = if external {
+            "project store not initialized (first write creates it)".into()
+        } else {
+            "project store not initialized (first write creates .praxis/)".into()
+        };
+        return mk(Missing, msg, None);
     }
     let torn = if ph.torn_tail_bytes > 0 {
         format!(
