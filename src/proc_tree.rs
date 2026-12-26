@@ -478,7 +478,7 @@ pub fn run_cmd_bounded_capture(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     const SAFE_ENV: &str = "PATH HOME USER LOGNAME TMPDIR TEMP TMP LANG LC_ALL \
-        CARGO_HOME RUSTUP_HOME SystemRoot SYSTEMROOT PATHEXT USERPROFILE";
+        CARGO_HOME RUSTUP_HOME SystemRoot SYSTEMROOT WINDIR SystemDrive ComSpec PATHEXT USERPROFILE APPDATA LOCALAPPDATA ProgramFiles ProgramFiles(x86) ProgramW6432 ProgramData CommonProgramFiles CommonProgramFiles(x86) ALLUSERSPROFILE HOMEDRIVE HOMEPATH OS PROCESSOR_ARCHITECTURE NUMBER_OF_PROCESSORS PSModulePath PSModuleAnalysisCachePath";
     for key in SAFE_ENV.split_whitespace() {
         if let Some(val) = std::env::var_os(key) {
             c.env(key, val);

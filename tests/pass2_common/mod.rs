@@ -94,6 +94,7 @@ pub fn mk_script(dir: &Path, name: &str, body_win: &str, body_unix: &str) -> Vec
         vec![
             "powershell".into(),
             "-NoProfile".into(),
+            "-NonInteractive".into(),
             "-ExecutionPolicy".into(),
             "Bypass".into(),
             "-File".into(),
